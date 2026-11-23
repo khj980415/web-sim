@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "_doc": {
+    "relationStages": "관계 단계가 바뀌는 조건. 마일스톤 달성 → 상태 변화 → 이후 이벤트 풀이 바뀌는 구조.",
+    "transitions": "from 단계에서 when 조건을 만족하면 to 단계로 (chancePer30d가 있으면 30일 기준 확률로). effect: marry = 배우자 이력에 기록.",
+    "when 키": "bond(장기 유대), mood(이번 턴 분위기), short, peak, romance(연애 가능 여부), noPartner(현재 연인/배우자가 없음).",
+    "cooling": "싸우지 않고도 서서히 식는 경우. 조건을 만족하면 to 단계로 내려간다.",
+    "breakup": "단절 조건: peak가 minPeak 이상이었고 bond가 max(floor, peak × ratio) 밑으로 떨어지면 관계가 끊긴다.",
+    "immortality": "영생은 chains.quest를 끝까지 완료해야만 얻는다. 영생자는 chains.convert로 배우자를 전환시킬 수 있다.",
+    "slots": "gen1 = 주인공 + 배우자, gen2 = 1세대의 직계 자녀. 2세대가 가득 차면 선천 영생은 태어나지 않는다.",
+    "chain": "steps를 차례로 통과. 단계마다 minDays 이후부터 30일 기준 chance 확률로 통과하고, 못 하면 setbackPerYear 확률로 한 단계 후퇴. modifier는 성격 축에 따른 성공 확률 보정(min ~ min+span).",
+    "text": "직접 채워 넣는 글 자리."
+  },
+  "relationStages": {
+    "transitions": [
+      { "from": "stranger", "to": "acquaintance", "when": { "bond": { "gte": 8 } } },
+      { "from": "acquaintance", "to": "friend", "when": { "bond": { "gte": 22 } } },
+      { "from": "friend", "to": "lover", "when": { "romance": true, "bond": { "gte": 48 }, "mood": { "gt": 3 }, "noPartner": true }, "chancePer30d": 0.25 },
+      { "from": "lover", "to": "spouse", "when": { "bond": { "gte": 72 }, "mood": { "gt": 0 } }, "chancePer30d": 0.2, "effect": "marry" }
+    ],
+    "cooling": [
+      { "from": "lover", "to": "friend", "when": { "bond": { "lt": 36 } } }
+    ],
+    "breakup": { "minPeak": 15, "ratio": 0.45, "floor": 4 }
+  },
+  "immortality": {
+    "slots": { "gen1": 2, "gen2": 4 },
+    "innateChance": 0.02,
+    "chains": {
+      "quest": {
+        "minAge": 25,
+        "setbackPerYear": 0.08,
+        "modifier": { "axes": ["호기심", "계획성"], "min": 0.7, "span": 0.6 },
+        "steps": [
+          { "id": "trace", "minDays": 120, "chance": 0.5, "text": "" },
+          { "id": "trial1", "minDays": 180, "chance": 0.35, "text": "" },
+          { "id": "trial2", "minDays": 365, "chance": 0.25, "text": "" },
+          { "id": "rite", "minDays": 180, "chance": 0.4, "text": "" }
+        ]
+      },
+      "convert": {
+        "setbackPerYear": 0.08,
+        "steps": [
+          { "id": "prepare", "minDays": 90, "chance": 0.5, "text": "" },
+          { "id": "rite", "minDays": 180, "chance": 0.35, "text": "" }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,502 @@
+{
+  "schema": 2,
+  "_doc": {
+    "event": "관계 이벤트 하나. 같은 데이터를 Node 시뮬레이션, Vue, Phaser 어디서든 그대로 읽는다.",
+    "hook": "이벤트가 나오는 시점. contact(기본, 만나서 생기는 일상 이벤트) / marry(결혼) / birth(출산) / independent(자녀 독립) / estranged(단절) / reconciled(재회). 해당 시점이 오면 그 hook의 이벤트 풀에서 가중치(weight)대로 하나가 뽑힌다. 코드는 건드리지 않고 데이터만 추가하면 된다.",
+    "base": "contact 이벤트의 기본 변화량. 양수는 좋은 일, 음수는 나쁜 일. 두 사람의 성격 궁합에 따라 실제 변화량이 달라진다. 다른 hook이나 chainOnly 이벤트는 생략 가능.",
+    "axes / rule": "궁합 계산에 쓰는 성격 축과 방식. similar = 비슷할수록 좋음 / higher = 높을수록 좋음 / min = 둘 중 낮은 쪽이 낮으면 나쁜 일이 커짐.",
+    "minStage": "이 관계 단계 이상에서만 발생 (stranger < acquaintance < friend < lover < spouse).",
+    "weight": "뽑힐 가중치. 생략하면 1.",
+    "when": "발생 조건. 객체 { bond: { gte: 48 } } / 이름 붙인 조건 \"troubled\" / 배열 [\"troubled\", { ... }] (모두 만족). 조건 키: short, bond, peak, mood, romance, noPartner, 그리고 \"flag:이름\": true|false (관계에 표식이 있는지). 연산자: gte, gt, lte, lt, eq.",
+    "conditions": "자주 쓰는 조건에 이름을 붙여 두는 곳. 한 번 정의하고 when에서 이름으로 부른다. 조건 안에서 다른 이름은 쓸 수 없다.",
+    "text": "화면에 보여줄 글. 문자열 하나이거나, 변형 목록 [{ when, text }, ..., { text }]. 위에서부터 처음 맞는 글을 쓰고, 마지막 항목은 when 없는 기본 글이어야 한다. 직접 채워 넣는 자리. 지금 들어 있는 글은 모두 임시 문장이다. 자리표시자: {name}=상대 이름, {me}=주인공 이름, {child}=태어나거나 독립한 아이 이름. 조사는 이(가), 와(과), 은(는), 을(를), (으)로로 쓰면 자동으로 맞춰진다.",
+    "effects": "이벤트가 일어나면 적용되는 결과 목록. short(최근 분위기 ±), bond(장기 유대 ±), setFlag/clearFlag(관계에 표식 달기/지우기), next(이어서 나올 이벤트 id), afterDays(next 이벤트가 나오기까지 최소 며칠 뒤인지).",
+    "choices": "선택지 목록. 선택지마다 id, text, when(고를 수 있는 조건), weight와 weightBy(시뮬레이션 봇이 성격에 따라 고를 가중치. 실제 게임에서는 플레이어가 고른다), effects.",
+    "chainOnly": "true면 무작위로 뽑히지 않고, 다른 효과의 next로 연결될 때만 나온다."
+  },
+  "conditions": {
+    "troubled": {
+      "short": {
+        "lt": -8
+      }
+    },
+    "devoted": {
+      "bond": {
+        "gte": 72
+      }
+    }
+  },
+  "events": [
+    {
+      "id": "chat",
+      "base": 4,
+      "axes": [
+        "사교성"
+      ],
+      "rule": "similar",
+      "text": "{name}와(과) 마루에 앉아 한참 수다를 떨었다."
+    },
+    {
+      "id": "shared_meal",
+      "base": 5,
+      "axes": [
+        "계획성",
+        "사교성"
+      ],
+      "rule": "similar",
+      "text": "{name}와(과) 나란히 앉아 따뜻한 밥을 나눠 먹었다."
+    },
+    {
+      "id": "gift",
+      "base": 6,
+      "axes": [
+        "다정함"
+      ],
+      "rule": "higher",
+      "minStage": "acquaintance",
+      "text": "{name}이(가) 작은 선물을 건넸다. 포장지에서 은은한 향이 났다."
+    },
+    {
+      "id": "adventure",
+      "base": 7,
+      "axes": [
+        "호기심"
+      ],
+      "rule": "similar",
+      "text": "{name}와(과) 낯선 골목길을 따라 걷다 뜻밖의 풍경을 만났다."
+    },
+    {
+      "id": "quiet_night",
+      "base": 6,
+      "axes": [
+        "친밀욕구"
+      ],
+      "rule": "similar",
+      "minStage": "friend",
+      "text": "{name}와(과) 말없이 등불 아래에 앉아 조용한 밤을 보냈다."
+    },
+    {
+      "id": "confide",
+      "base": 8,
+      "axes": [
+        "다정함",
+        "안정성"
+      ],
+      "rule": "higher",
+      "minStage": "friend",
+      "text": "{name}이(가) 오래 묻어 둔 이야기를 조심스레 털어놓았다."
+    },
+    {
+      "id": "comfort",
+      "base": 9,
+      "axes": [
+        "다정함"
+      ],
+      "rule": "higher",
+      "minStage": "acquaintance",
+      "weight": 3,
+      "when": "troubled",
+      "text": "{name}이(가) 말없이 곁에 앉아 차를 따라 주었다."
+    },
+    {
+      "id": "argument",
+      "base": -9,
+      "axes": [
+        "안정성",
+        "다정함"
+      ],
+      "rule": "min",
+      "text": "{name}와(과) 사소한 일로 목소리를 높이고 말았다."
+    },
+    {
+      "id": "broken_promise",
+      "base": -8,
+      "axes": [
+        "계획성"
+      ],
+      "rule": "min",
+      "minStage": "friend",
+      "text": "{name}이(가) 약속을 잊어 한참을 기다렸다."
+    },
+    {
+      "id": "misunderstanding",
+      "base": -6,
+      "axes": [
+        "친밀욕구",
+        "사교성"
+      ],
+      "rule": "similar",
+      "text": "{name}와(과) 서로 다르게 알아듣고 어색한 공기가 흘렀다."
+    },
+    {
+      "id": "cold_shoulder",
+      "base": -5,
+      "axes": [
+        "다정함"
+      ],
+      "rule": "min",
+      "minStage": "acquaintance",
+      "text": "{name}이(가) 눈을 피한 채 인사만 하고 지나갔다."
+    },
+    {
+      "id": "jealousy",
+      "base": -7,
+      "axes": [
+        "친밀욕구",
+        "안정성"
+      ],
+      "rule": "min",
+      "minStage": "lover",
+      "text": "{name}이(가) 다른 사람 이야기에 말이 없어졌다."
+    },
+    {
+      "id": "hardship",
+      "base": -14,
+      "axes": [
+        "안정성"
+      ],
+      "rule": "min",
+      "minStage": "friend",
+      "weight": 0.2,
+      "text": "힘든 시기가 찾아와 {name}와(과) 한동안 서로 여유가 없었다."
+    },
+    {
+      "id": "betrayal",
+      "base": -30,
+      "axes": [
+        "다정함",
+        "안정성"
+      ],
+      "rule": "min",
+      "minStage": "lover",
+      "weight": 0.03,
+      "text": "{name}에게서 믿기 어려운 일을 듣고 말았다."
+    },
+    {
+      "id": "worry_shared",
+      "base": 2,
+      "axes": [
+        "다정함",
+        "안정성"
+      ],
+      "rule": "higher",
+      "minStage": "friend",
+      "weight": 0.6,
+      "text": "{name}이(가) 요즘 마음에 걸리는 일이 있다며 한숨을 쉬었다.",
+      "choices": [
+        {
+          "id": "comfort_them",
+          "text": "손을 잡고 천천히 이야기를 들어 주었다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.8
+            }
+          ],
+          "effects": [
+            {
+              "short": 3
+            }
+          ]
+        },
+        {
+          "id": "give_advice",
+          "text": "차분히 방법을 하나씩 같이 꼽아 보았다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "short": 1
+            }
+          ]
+        },
+        {
+          "id": "brush_off",
+          "text": "\"별일 아닐 거야\" 하고 넘겨 버렸다.",
+          "weight": 0.6,
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": -0.5
+            }
+          ],
+          "effects": [
+            {
+              "short": -6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "make_promise",
+      "base": 3,
+      "axes": [
+        "계획성"
+      ],
+      "rule": "similar",
+      "minStage": "friend",
+      "weight": 0.5,
+      "when": {
+        "flag:promised": false
+      },
+      "text": "{name}이(가) 다음에 꼭 같이 가자며 새끼손가락을 내밀었다.",
+      "choices": [
+        {
+          "id": "promise",
+          "text": "\"그래, 꼭 가자.\" 새끼손가락을 걸었다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "setFlag": "promised"
+            },
+            {
+              "short": 2
+            },
+            {
+              "next": "promise_followup",
+              "afterDays": 90
+            }
+          ]
+        },
+        {
+          "id": "hedge",
+          "text": "\"그때 가 봐야 알지\" 하고 웃어넘겼다.",
+          "weight": 0.8,
+          "effects": [
+            {
+              "short": -1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "promise_followup",
+      "chainOnly": true,
+      "when": {
+        "flag:promised": true
+      },
+      "text": "약속했던 날이 다가왔다. {name}이(가) 기억하고 있을까.",
+      "choices": [
+        {
+          "id": "keep",
+          "text": "약속을 잊지 않고 먼저 찾아갔다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.8
+            }
+          ],
+          "effects": [
+            {
+              "short": 4
+            },
+            {
+              "bond": 1
+            },
+            {
+              "clearFlag": "promised"
+            }
+          ]
+        },
+        {
+          "id": "forget",
+          "text": "그날이 한참 지나서야 약속이 떠올랐다.",
+          "weight": 0.8,
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": -0.8
+            }
+          ],
+          "effects": [
+            {
+              "short": -12
+            },
+            {
+              "clearFlag": "promised"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wedding_day",
+      "hook": "marry",
+      "text": [
+        {
+          "when": "devoted",
+          "text": "{name}와(과) 서로의 손을 맞잡았다. 오래 쌓인 마음이 오늘 하나가 되었다."
+        },
+        {
+          "text": "{name}와(과) 나란히 서서 새 시작을 맞이했다."
+        }
+      ],
+      "effects": [
+        {
+          "short": 12
+        }
+      ],
+      "choices": [
+        {
+          "id": "grand_ceremony",
+          "text": "이웃과 벗을 모두 불러 떠들썩한 잔치를 열었다.",
+          "weightBy": [
+            {
+              "axis": "사교성",
+              "per": 0.8
+            }
+          ],
+          "effects": [
+            {
+              "short": 6
+            }
+          ]
+        },
+        {
+          "id": "quiet_vows",
+          "text": "둘만 마주 앉아 조용히 맹세를 나눴다.",
+          "weightBy": [
+            {
+              "axis": "사교성",
+              "per": -0.8
+            },
+            {
+              "axis": "친밀욕구",
+              "per": 0.4
+            }
+          ],
+          "effects": [
+            {
+              "bond": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "first_cry",
+      "hook": "birth",
+      "text": "작은 울음소리가 집 안을 가득 채웠다. {child}, 드디어 만났구나.",
+      "effects": [
+        {
+          "short": 6
+        }
+      ]
+    },
+    {
+      "id": "empty_room",
+      "hook": "independent",
+      "text": "{child}의 빈 방에 햇살만 고요히 머물렀다.",
+      "effects": [
+        {
+          "short": -3
+        }
+      ],
+      "choices": [
+        {
+          "id": "let_go",
+          "text": "\"잘 지내렴.\" 문 앞에서 손을 흔들어 주었다.",
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": 0.8
+            }
+          ],
+          "effects": [
+            {
+              "short": 2
+            }
+          ]
+        },
+        {
+          "id": "cling",
+          "text": "가지 말라는 말이 목구멍까지 올라왔다.",
+          "weightBy": [
+            {
+              "axis": "친밀욕구",
+              "per": 0.8
+            }
+          ],
+          "effects": [
+            {
+              "short": -5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "parting_words",
+      "hook": "estranged",
+      "when": {
+        "peak": {
+          "gte": 25
+        }
+      },
+      "text": "{name}와(과)의 사이에 돌아서야 할 때가 왔다.",
+      "choices": [
+        {
+          "id": "say_it",
+          "text": "\"함께해서 고마웠어.\" 마지막 인사를 건넸다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.8
+            }
+          ],
+          "effects": [
+            {
+              "setFlag": "said_goodbye"
+            }
+          ]
+        },
+        {
+          "id": "stay_silent",
+          "text": "아무 말도 하지 못한 채 등을 돌렸다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": -0.5
+            }
+          ],
+          "effects": [
+            {
+              "short": -2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reunion",
+      "hook": "reconciled",
+      "text": [
+        {
+          "when": {
+            "flag:said_goodbye": true
+          },
+          "text": "그날 건넨 인사를 기억하던 {name}이(가) 먼저 웃으며 다가왔다."
+        },
+        {
+          "text": "오랜만에 마주친 {name}와(과) 어색하게 안부를 나눴다."
+        }
+      ],
+      "effects": [
+        {
+          "bond": 3
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createGame } from '../src/engine/engine.js'
+
+const load = (f) => JSON.parse(readFileSync(new URL(`../data/${f}`, import.meta.url), 'utf8'))
+const make = (o = {}) => createGame({ events: load('events.json'), milestones: load('milestones.json'), seed: 3, ...o })
+
+test('같은 시드는 같은 결과 (자동 모드)', () => {
+  const run = () => { const g = make(); for (let i = 0; i < 300; i++) g.advance(); return JSON.stringify(g.snapshot()) }
+  assert.equal(run(), run())
+})
+
+test('snapshot은 순수 JSON이다', () => {
+  const g = make(); for (let i = 0; i < 40; i++) g.advance()
+  const s = g.snapshot()
+  assert.deepEqual(JSON.parse(JSON.stringify(s)), s)
+  assert.ok(['spring', 'summer', 'autumn', 'winter'].includes(s.season))
+})
+
+test('interactive: 선택이 나오면 시간이 멈추고, 고르면 다시 흐른다', () => {
+  const g = make({ interactive: true }); let blocked = null
+  for (let i = 0; i < 3000 && !blocked; i++) { const r = g.advance(); if (r.blocked) blocked = g.snapshot().pending; if (r.over) break }
+  assert.ok(blocked, '선택이 한 번은 나와야 함')
+  const day = g.day
+  assert.equal(g.advance().blocked, true)
+  assert.equal(g.day, day)
+  assert.throws(() => g.choose('없는선택'), /선택지/)
+  g.choose(blocked.choices[0].id)
+  assert.equal(g.advance().over, false)
+})
+
+test('저장 후 불러오면 같은 미래가 이어진다', () => {
+  const play = (g, n) => { for (let i = 0; i < n; i++) { const r = g.advance(); if (r.blocked) g.choose(g.snapshot().pending.choices[0].id) } }
+  const a = make({ interactive: true }); play(a, 200)
+  const saved = a.exportState()
+  const b = make({ interactive: true, seed: 99 }); b.importState(saved)
+  play(a, 200); play(b, 200)
+  assert.deepEqual(b.snapshot(), a.snapshot())
+})
+
+test('포커스는 관계 id가 있어야 하고 다시 누르면 풀린다', () => {
+  const g = make(); const id = g.snapshot().relations[0].id
+  g.setFocus(id); assert.equal(g.snapshot().focusId, id)
+  g.setFocus(id); assert.equal(g.snapshot().focusId, null)
+  assert.throws(() => g.setFocus(9999), /관계가 없는/)
+})

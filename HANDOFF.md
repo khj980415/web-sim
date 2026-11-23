@@ -1,0 +1,53 @@
+# 오래오래 — 프로젝트 인계 문서 (다른 LLM/에이전트용)
+
+## 1. 무엇을 만드는가
+끝이 없는(엔딩 없는) 개인용 웹 생애·관계 시뮬레이션. 심즈, 프린세스 메이커, 인생 시뮬레이터, 미연시, 크킹덤2 풍. 육성·관계·선택 분기·임신/출산/양육이 핵심이고, 영생(노화 동결)과 세대 이어가기가 "엔딩 대신" 쓰인다. 제목은 "오래오래"(임시). 사용자는 한국어 사용, 프런트엔드 개발자.
+
+## 2. 작업 원칙 (중요)
+- 답변은 한국어.
+- **게임 글(대사/스토리)은 사용자가 직접 쓴다.** 지금 events.json의 text는 모두 임시 문장이다. AI는 짧은 임시 문장만 넣고, 사용자 문체를 대신 확정하지 말 것.
+- Vue 3 **Options API** + SCSS + Vite + JavaScript. (Vuex, bootstrap-vue-next는 쓰지 않음: 게임 상태는 엔진이 가짐, 화면은 직접 디자인.) 나중에 Phaser(4)를 일부 장면에만 덧붙일 계획.
+- 이벤트/마일스톤은 JSON 데이터. 코드 수정 없이 데이터만 추가해 확장.
+- 디자인: 포근한(cozy) 아침 이끼 톤, 선/그림자/그라데이션/이모지 없음, 면의 밝기 차이로 구분. 폰트 Gowun Batang(제목·서사), Gowun Dodum(UI).
+
+## 3. 확정된 게임 규칙
+- 시간: 일 단위 저장. 빠르게=1턴 30일, 천천히=1턴 14일. 타이머도 일 단위.
+- 관계: 단기값(short, 감쇠)과 장기 유대(bond, 단기에서 가라앉음). bond가 max(floor, peak*ratio) 아래로 떨어지면 단절(estranged)+원망(resent). 원망은 줄어들고 확률적으로 재회. 연인이 식으면(bond<36) 친구로 되돌아감. 단계: stranger→acquaintance→friend→lover→spouse.
+- 성격 6축(-10~10): 사교성, 다정함, 계획성, 안정성, 호기심, 친밀욕구. 축마다 확률적으로 유전(0.5).
+- 외모 유전: 머리/눈 대립유전자(우성 순서, silver/violet은 돌연변이), 피부는 연속값, 나이에 따라 흰머리.
+- 임신: 여성만, 배우자가 이성일 때만. 가임 19~50세(영생자는 멈춘 나이 기준).
+- 양육 대상은 한 번에 1명. 양육 중 부부가 갈라서면 "내가 키움/전 배우자와 함께 내보냄" 선택(familySplit, 현재 엔진은 자동 처리).
+- 영생: 이벤트 연쇄 quest(4단계)를 끝까지 완료해야만 얻음(유대와 무관). 영생자는 convert(2단계)로 배우자를 전환 가능. 부모가 영생이면 아주 희박(2%)하게 선천 기질 유전. 슬롯: 1세대(주인공+배우자) 최대 2명, 2세대(직계 자녀) 최대 4명(가득 차면 선천 영생 없음). 영생은 노화 동결, 독립하면 영생이 풀려 멈춘 나이부터 다시 늙음.
+- 가계도: 사람을 삭제하지 않고 status만 바꿈(사망/연락 두절/독립). 독립한 사람은 요약 소식만.
+- 이벤트: hook(contact 기본, marry, birth, independent, estranged, reconciled), choices(weight/weightBy, effects: short/bond/setFlag/clearFlag/next/afterDays), chainOnly, text는 문자열 또는 변형 목록(마지막은 when 없음), 이름 붙인 conditions, 조건 키 short/bond/peak/mood/romance/noPartner/flag:이름, 연산자 gte/gt/lte/lt/eq. 문장 토큰 {name} {me} {child}, 조사 이(가) 등은 자동 교정.
+
+## 4. 파일 구조와 실행
+```
+data/events.json, data/milestones.json   게임 데이터 (events.json의 _doc에 필드 설명)
+src/engine/game-data.js                  조건 평가·검증 (validateEvents/validateMilestones)
+src/engine/engine.js                     createGame(opts) — Node/브라우저 공용 엔진
+src/App.vue, src/components/*.vue        Vue 3 화면 (Options API)
+src/styles/main.scss                     전체 스타일
+sim.js                                   CLI 시뮬레이터 (엔진을 불러 씀)
+tests/                                   node:test
+```
+- `npm run dev` / `npm run build` / `npm run preview`
+- `node sim.js [seed] [years] [fast|slow]` (EVENTS=1, DEBUG=1, PLAYER_GENDER=M)
+- `npm test` (= `node --test tests/game-data.test.mjs tests/engine.test.mjs`; Node 22에서 `node --test tests/`는 실패)
+- 엔진 API: `advance()`→{over,blocked}, `choose(id)`, `setMode`, `setFocus(id)`, `snapshot()`, `personLog(id)`, `exportState()/importState()`, `logs`. interactive:true면 선택지 이벤트가 대기열에 쌓이고 choose 전까지 시간이 멈춤.
+- 화면 저장은 localStorage(`oraora-save-v1`)에 exportState를 저장.
+
+## 5. 지금까지 한 일
+- 설계 확정, JSON 분리와 검증기(상세 한국어 오류), 테스트 20개 통과.
+- 엔진을 브라우저 공용으로 분리(CLI 출력은 분리 전과 바이트 동일), 저장/불러오기 일치 테스트.
+- 이벤트·선택지 임시 문장 추가.
+- Vue 화면: 시작 화면, 날짜/계절, 시간 컨트롤, 일기장, 선택 카드, 나/관계/가계도, 인물 시트(성격·생애 기록), SVG 아바타(유전자 반영), 함께 보내기(포커스), 이어하기.
+
+## 6. 예정된 작업 / 알려진 한계
+1. 시간 배분과 "관계 시작" 설계: 지금은 후보 3명(하람/이솔/나래)이 고정이고 포커스로만 조절. 새 인물 만남, 연애 고백/청혼 같은 플레이어 행동이 필요.
+2. NPC 다양성과 이벤트 대량 추가(특히 연인/부부/양육/영생 이벤트), 사용자가 직접 쓰는 본 문장으로 교체.
+3. 양육 화면: 아이 한 명 집중 양육, 양육 선택이 성격에 영향, 부부 단절 시 선택 UI.
+4. 영생 퀘스트·전환 연쇄의 선택형 이벤트화(현재는 확률 진행).
+5. 밸런스: 데모 이벤트 추가 후 단절이 25% 줄어드는 등 흐름이 변함. 장기 시뮬레이션으로 재조정 필요.
+6. Phaser 장면(선택 사항), 사운드, 저장 슬롯, 설정(테마/글자 크기).
+7. Yuka(게임 AI 라이브러리): 이 프로젝트의 핵심(턴제 사회 시뮬)에는 맞지 않음. 공간 이동/군집/내비메시용. Phaser 장면에서만 고려.
