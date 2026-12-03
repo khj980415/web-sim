@@ -1,0 +1,276 @@
+{
+  "schema": 1,
+  "_doc": {
+    "perTurn": "한 턴(빠르게=한 달, 천천히=2주)에 쓸 수 있는 행동 횟수. 양육 행동도 여기서 쓴다.",
+    "person": "사람에게 하는 행동. stages = 할 수 있는 관계 단계(estranged 포함), when = 추가 조건(events.json과 같은 형식), cooldownDays = 같은 사람에게 다시 하기까지 걸리는 날.",
+    "chance": "성공 확률. 숫자(0~1)이거나 { base, per: { bond|mood|peak|resent: 1당 더하는 값 }, min, max }. mood = 최근 분위기, resent = 상대의 앙금.",
+    "success / fail": "결과 글(text)과 효과(effects). 효과는 events.json과 같고 추가로 stage(관계 단계 바꾸기: friend/lover/spouse/estranged), contact(일상 이벤트 N번), resent(상대 앙금 ±).",
+    "special": "글만 데이터에 있고 동작은 엔진이 하는 행동. questStart = 영생의 길 찾기 시작, convertStart = 배우자 영생 전환 의식 시작.",
+    "self": "나 자신에게 하는 행동.",
+    "parenting": "양육 대상 아이에게 하는 행동. traits = 성격 축 변화(-3~3), 한 축마다 60% 확률로 적용. minAge = 이 나이부터 가능.",
+    "text": "직접 채워 넣는 글 자리. {name} = 상대, {me} = 주인공, {child} = 아이."
+  },
+  "perTurn": {
+    "fast": 3,
+    "slow": 2
+  },
+  "person": [
+    {
+      "id": "talk",
+      "label": "안부 묻기",
+      "stages": [
+        "stranger",
+        "acquaintance",
+        "friend",
+        "lover",
+        "spouse"
+      ],
+      "chance": 1,
+      "success": {
+        "effects": [
+          {
+            "contact": 1
+          },
+          {
+            "bond": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "gift",
+      "label": "작은 선물하기",
+      "stages": [
+        "acquaintance",
+        "friend",
+        "lover",
+        "spouse"
+      ],
+      "cooldownDays": 60,
+      "chance": {
+        "base": 0.55,
+        "per": {
+          "bond": 0.005
+        },
+        "min": 0.3,
+        "max": 0.95
+      },
+      "success": {
+        "text": "{name}이(가) 선물을 받고 환하게 웃었다.",
+        "effects": [
+          {
+            "short": 6
+          },
+          {
+            "bond": 2
+          }
+        ]
+      },
+      "fail": {
+        "text": "{name}은(는) 선물을 받고 어딘가 난처해 보였다.",
+        "effects": [
+          {
+            "short": -2
+          }
+        ]
+      }
+    },
+    {
+      "id": "confess",
+      "label": "마음 고백하기",
+      "stages": [
+        "friend"
+      ],
+      "when": {
+        "romance": true,
+        "noPartner": true
+      },
+      "cooldownDays": 180,
+      "chance": {
+        "base": -0.35,
+        "per": {
+          "bond": 0.018,
+          "mood": 0.02
+        },
+        "min": 0.05,
+        "max": 0.95
+      },
+      "success": {
+        "text": "떨리는 목소리로 마음을 전했다. {name}이(가) 고개를 끄덕였다.",
+        "effects": [
+          {
+            "stage": "lover"
+          },
+          {
+            "short": 8
+          }
+        ]
+      },
+      "fail": {
+        "text": "마음을 전했지만, {name}은(는) 미안하다며 고개를 저었다.",
+        "effects": [
+          {
+            "short": -8
+          },
+          {
+            "bond": -3
+          }
+        ]
+      }
+    },
+    {
+      "id": "propose",
+      "label": "청혼하기",
+      "stages": [
+        "lover"
+      ],
+      "cooldownDays": 180,
+      "chance": {
+        "base": -0.6,
+        "per": {
+          "bond": 0.02,
+          "mood": 0.02
+        },
+        "min": 0.05,
+        "max": 0.95
+      },
+      "success": {
+        "text": "{name}에게 함께 살자고 말했다. {name}이(가) 울면서 웃었다.",
+        "effects": [
+          {
+            "stage": "spouse"
+          },
+          {
+            "short": 10
+          }
+        ]
+      },
+      "fail": {
+        "text": "{name}은(는) 아직은 이르다며 시간을 달라고 했다.",
+        "effects": [
+          {
+            "short": -6
+          }
+        ]
+      }
+    },
+    {
+      "id": "breakup",
+      "label": "헤어지자고 말하기",
+      "stages": [
+        "lover"
+      ],
+      "chance": 1,
+      "success": {
+        "text": "{name}에게 이제 그만 친구로 지내자고 말했다.",
+        "effects": [
+          {
+            "stage": "friend"
+          },
+          {
+            "short": -12
+          },
+          {
+            "bond": -8
+          }
+        ]
+      }
+    },
+    {
+      "id": "reconcile",
+      "label": "화해 청하기",
+      "stages": [
+        "estranged"
+      ],
+      "cooldownDays": 365,
+      "chance": {
+        "base": 0.85,
+        "per": {
+          "resent": -0.025
+        },
+        "min": 0.05,
+        "max": 0.9
+      },
+      "success": {
+        "text": "용기를 내어 {name}에게 먼저 연락했다. 긴 침묵 끝에 답장이 왔다.",
+        "effects": [
+          {
+            "stage": "friend"
+          }
+        ]
+      },
+      "fail": {
+        "text": "{name}에게 연락했지만 답이 없었다.",
+        "effects": [
+          {
+            "resent": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "convert",
+      "label": "영생 의식 시작하기",
+      "stages": [
+        "spouse"
+      ],
+      "special": "convertStart"
+    }
+  ],
+  "self": [
+    {
+      "id": "quest",
+      "label": "영생의 길 찾아 나서기",
+      "special": "questStart"
+    }
+  ],
+  "parenting": [
+    {
+      "id": "play",
+      "label": "함께 놀기",
+      "traits": {
+        "사교성": 1,
+        "다정함": 1
+      },
+      "text": "{child}와(과) 해가 질 때까지 놀았다."
+    },
+    {
+      "id": "read",
+      "label": "책 읽어 주기",
+      "traits": {
+        "호기심": 1,
+        "계획성": 1
+      },
+      "text": "{child}에게 잠들 때까지 책을 읽어 주었다."
+    },
+    {
+      "id": "listen",
+      "label": "이야기 들어 주기",
+      "traits": {
+        "안정성": 1,
+        "친밀욕구": 1
+      },
+      "text": "{child}의 이야기를 끝까지 들어 주었다."
+    },
+    {
+      "id": "strict",
+      "label": "엄하게 가르치기",
+      "traits": {
+        "계획성": 2,
+        "다정함": -1
+      },
+      "minAge": 4,
+      "text": "{child}에게 해야 할 일을 단단히 일렀다."
+    },
+    {
+      "id": "free",
+      "label": "자유롭게 두기",
+      "traits": {
+        "호기심": 2,
+        "계획성": -1
+      },
+      "minAge": 4,
+      "text": "{child}이(가) 하고 싶은 대로 하게 두었다."
+    }
+  ]
+}

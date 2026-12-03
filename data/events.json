@@ -2,7 +2,7 @@
   "schema": 2,
   "_doc": {
     "event": "관계 이벤트 하나. 같은 데이터를 Node 시뮬레이션, Vue, Phaser 어디서든 그대로 읽는다.",
-    "hook": "이벤트가 나오는 시점. contact(기본, 만나서 생기는 일상 이벤트) / marry(결혼) / birth(출산) / independent(자녀 독립) / estranged(단절) / reconciled(재회) / meet(새 인물을 처음 만남) / parted(가까워지지 못한 사람이 자연스럽게 떠남) / adopt(입양으로 아이를 맞이함). 해당 시점이 오면 그 hook의 이벤트 풀에서 가중치(weight)대로 하나가 뽑힌다. 코드는 건드리지 않고 데이터만 추가하면 된다.",
+    "hook": "이벤트가 나오는 시점. contact(기본, 만나서 생기는 일상 이벤트) / marry(결혼) / birth(출산) / independent(자녀 독립) / estranged(단절) / reconciled(재회) / meet(새 인물을 처음 만남) / parted(가까워지지 못한 사람이 자연스럽게 떠남) / adopt(입양으로 아이를 맞이함) / confessed(상대가 먼저 고백) / proposed(상대가 먼저 청혼). confessed/proposed는 선택지 효과의 stage로 관계가 바뀐다. 해당 시점이 오면 그 hook의 이벤트 풀에서 가중치(weight)대로 하나가 뽑힌다. 코드는 건드리지 않고 데이터만 추가하면 된다.",
     "base": "contact 이벤트의 기본 변화량. 양수는 좋은 일, 음수는 나쁜 일. 두 사람의 성격 궁합에 따라 실제 변화량이 달라진다. 다른 hook이나 chainOnly 이벤트는 생략 가능.",
     "axes / rule": "궁합 계산에 쓰는 성격 축과 방식. similar = 비슷할수록 좋음 / higher = 높을수록 좋음 / min = 둘 중 낮은 쪽이 낮으면 나쁜 일이 커짐.",
     "minStage": "이 관계 단계 이상에서만 발생 (stranger < acquaintance < friend < lover < spouse).",
@@ -562,6 +562,79 @@
       "effects": [
         {
           "short": 5
+        }
+      ]
+    },
+    {
+      "id": "they_confess",
+      "hook": "confessed",
+      "text": "{name}이(가) 머뭇거리다 좋아한다고 말했다.",
+      "choices": [
+        {
+          "id": "accept",
+          "text": "\"나도.\" 손을 잡았다.",
+          "weight": 5,
+          "weightBy": [
+            {
+              "axis": "친밀욕구",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "stage": "lover"
+            },
+            {
+              "short": 8
+            }
+          ]
+        },
+        {
+          "id": "decline",
+          "text": "\"미안, 지금처럼 지내고 싶어.\"",
+          "effects": [
+            {
+              "short": -6
+            },
+            {
+              "bond": -2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "they_propose",
+      "hook": "proposed",
+      "text": "{name}이(가) 작은 반지를 내밀었다.",
+      "choices": [
+        {
+          "id": "yes",
+          "text": "고개를 끄덕였다.",
+          "weight": 5,
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": 0.5
+            }
+          ],
+          "effects": [
+            {
+              "stage": "spouse"
+            },
+            {
+              "short": 10
+            }
+          ]
+        },
+        {
+          "id": "not_yet",
+          "text": "\"조금만 더 기다려 줄래?\"",
+          "effects": [
+            {
+              "short": -4
+            }
+          ]
         }
       ]
     }

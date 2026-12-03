@@ -1,0 +1,271 @@
+{
+  "schema": 1,
+  "_doc": {
+    "npc": "처음부터 마을에 사는 이웃. 떠나지 않고(멀어져도 목록에 남음), 새 인물 상한(social.maxActive)에 세지 않는다.",
+    "age": "게임 시작 시점의 나이 (주인공은 20세 전후로 시작).",
+    "romance": "false면 연인/배우자가 될 수 없다 (어른 이웃, 어린 이웃 등).",
+    "hair / eye": "유전자 두 개. 앞쪽이 우성인 순서: silver > black > brown > red > blonde / violet > brown > green > blue.",
+    "skin": "0(밝음) ~ 1(짙음).",
+    "traits": "성격 6축, -10~10 정수.",
+    "stage / bond": "시작할 때의 관계 단계(stranger/acquaintance/friend)와 유대(0~100). 생략하면 처음 만난 사이, 유대 3.",
+    "bio": "인물 소개. 직접 채워 넣는 자리 (지금은 임시 문장)."
+  },
+  "npcs": [
+    {
+      "id": "haram",
+      "name": "하람",
+      "gender": "M",
+      "age": 23,
+      "romance": true,
+      "bio": "동네 빵집을 물려받은 청년.",
+      "hair": [
+        "brown",
+        "black"
+      ],
+      "eye": [
+        "brown",
+        "green"
+      ],
+      "skin": 0.32,
+      "traits": {
+        "사교성": 4,
+        "다정함": 6,
+        "계획성": -2,
+        "안정성": 3,
+        "호기심": 1,
+        "친밀욕구": 4
+      },
+      "stage": "acquaintance",
+      "bond": 12
+    },
+    {
+      "id": "isol",
+      "name": "이솔",
+      "gender": "F",
+      "age": 22,
+      "romance": true,
+      "bio": "작은 도서관의 사서. 책 냄새를 좋아한다.",
+      "hair": [
+        "black",
+        "black"
+      ],
+      "eye": [
+        "brown",
+        "brown"
+      ],
+      "skin": 0.22,
+      "traits": {
+        "사교성": -4,
+        "다정함": 5,
+        "계획성": 6,
+        "안정성": 4,
+        "호기심": 7,
+        "친밀욕구": 2
+      }
+    },
+    {
+      "id": "narae",
+      "name": "나래",
+      "gender": "F",
+      "age": 24,
+      "romance": true,
+      "bio": "언덕 위 작업실에서 그림을 그린다.",
+      "hair": [
+        "red",
+        "brown"
+      ],
+      "eye": [
+        "green",
+        "blue"
+      ],
+      "skin": 0.12,
+      "traits": {
+        "사교성": 2,
+        "다정함": 1,
+        "계획성": -6,
+        "안정성": -3,
+        "호기심": 8,
+        "친밀욕구": 5
+      }
+    },
+    {
+      "id": "theo",
+      "name": "테오",
+      "gender": "M",
+      "age": 26,
+      "romance": true,
+      "bio": "말수가 적은 목수. 손재주가 좋다.",
+      "hair": [
+        "blonde",
+        "blonde"
+      ],
+      "eye": [
+        "blue",
+        "blue"
+      ],
+      "skin": 0.08,
+      "traits": {
+        "사교성": -5,
+        "다정함": 4,
+        "계획성": 5,
+        "안정성": 6,
+        "호기심": -1,
+        "친밀욕구": 1
+      }
+    },
+    {
+      "id": "mira",
+      "name": "미라",
+      "gender": "F",
+      "age": 21,
+      "romance": true,
+      "bio": "꽃집 주인의 딸. 늘 바쁘게 뛰어다닌다.",
+      "hair": [
+        "brown",
+        "red"
+      ],
+      "eye": [
+        "brown",
+        "green"
+      ],
+      "skin": 0.45,
+      "traits": {
+        "사교성": 7,
+        "다정함": 3,
+        "계획성": -3,
+        "안정성": 1,
+        "호기심": 3,
+        "친밀욕구": 6
+      },
+      "stage": "acquaintance",
+      "bond": 10
+    },
+    {
+      "id": "hakim",
+      "name": "하킴",
+      "gender": "M",
+      "age": 28,
+      "romance": true,
+      "bio": "마을 진료소의 의사. 친절하지만 늘 피곤해 보인다.",
+      "hair": [
+        "black",
+        "black"
+      ],
+      "eye": [
+        "brown",
+        "brown"
+      ],
+      "skin": 0.68,
+      "traits": {
+        "사교성": 1,
+        "다정함": 7,
+        "계획성": 7,
+        "안정성": 2,
+        "호기심": 4,
+        "친밀욕구": -1
+      }
+    },
+    {
+      "id": "aiko",
+      "name": "아이코",
+      "gender": "F",
+      "age": 25,
+      "romance": true,
+      "bio": "강가의 작은 카페를 운영한다.",
+      "hair": [
+        "black",
+        "brown"
+      ],
+      "eye": [
+        "brown",
+        "brown"
+      ],
+      "skin": 0.28,
+      "traits": {
+        "사교성": 5,
+        "다정함": 4,
+        "계획성": 3,
+        "안정성": 5,
+        "호기심": 2,
+        "친밀욕구": 3
+      }
+    },
+    {
+      "id": "elio",
+      "name": "엘리오",
+      "gender": "M",
+      "age": 20,
+      "romance": true,
+      "bio": "음악을 공부하는 대학생. 밤마다 기타 소리가 들린다.",
+      "hair": [
+        "brown",
+        "blonde"
+      ],
+      "eye": [
+        "green",
+        "green"
+      ],
+      "skin": 0.38,
+      "traits": {
+        "사교성": 6,
+        "다정함": 2,
+        "계획성": -5,
+        "안정성": -2,
+        "호기심": 6,
+        "친밀욕구": 7
+      }
+    },
+    {
+      "id": "greta",
+      "name": "그레타",
+      "gender": "F",
+      "age": 68,
+      "romance": false,
+      "bio": "옆집 할머니. 마을의 옛이야기를 모두 안다.",
+      "hair": [
+        "brown",
+        "blonde"
+      ],
+      "eye": [
+        "blue",
+        "green"
+      ],
+      "skin": 0.15,
+      "traits": {
+        "사교성": 3,
+        "다정함": 8,
+        "계획성": 4,
+        "안정성": 6,
+        "호기심": 2,
+        "친밀욕구": 4
+      },
+      "stage": "acquaintance",
+      "bond": 15
+    },
+    {
+      "id": "omar",
+      "name": "오마르",
+      "gender": "M",
+      "age": 46,
+      "romance": false,
+      "bio": "마을 우체부. 모든 집의 소식을 가장 먼저 안다.",
+      "hair": [
+        "black",
+        "brown"
+      ],
+      "eye": [
+        "brown",
+        "brown"
+      ],
+      "skin": 0.6,
+      "traits": {
+        "사교성": 8,
+        "다정함": 4,
+        "계획성": 2,
+        "안정성": 5,
+        "호기심": 3,
+        "친밀욕구": 2
+      }
+    }
+  ]
+}

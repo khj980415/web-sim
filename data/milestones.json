@@ -2,18 +2,19 @@
   "schema": 1,
   "_doc": {
     "relationStages": "관계 단계가 바뀌는 조건. 마일스톤 달성 → 상태 변화 → 이후 이벤트 풀이 바뀌는 구조.",
-    "transitions": "from 단계에서 when 조건을 만족하면 to 단계로 (chancePer30d가 있으면 30일 기준 확률로). effect: marry = 배우자 이력에 기록.",
+    "transitions": "from 단계에서 when 조건을 만족하면 to 단계로 (chancePer30d가 있으면 30일 기준 확률로). hook이 있으면 바로 바뀌지 않고 상대가 먼저 다가오는 이벤트(그 hook의 선택지)가 나온다. 선택지 효과의 stage로 단계가 바뀐다. effect: marry = 배우자 이력에 기록 (hook이 있을 때는 stage: spouse 효과가 처리).",
     "when 키": "bond(장기 유대), mood(이번 턴 분위기), short, peak, romance(연애 가능 여부), noPartner(현재 연인/배우자가 없음).",
     "cooling": "싸우지 않고도 서서히 식는 경우. 조건을 만족하면 to 단계로 내려간다.",
     "breakup": "단절 조건: peak가 minPeak 이상이었고 bond가 max(floor, peak × ratio) 밑으로 떨어지면 관계가 끊긴다.",
     "immortality": "영생은 chains.quest를 끝까지 완료해야만 얻는다. 영생자는 chains.convert로 배우자를 전환시킬 수 있다.",
     "slots": "gen1 = 주인공 + 배우자, gen2 = 1세대의 직계 자녀. 2세대가 가득 차면 선천 영생은 태어나지 않는다.",
-    "chain": "steps를 차례로 통과. 단계마다 minDays 이후부터 30일 기준 chance 확률로 통과하고, 못 하면 setbackPerYear 확률로 한 단계 후퇴. modifier는 성격 축에 따른 성공 확률 보정(min ~ min+span).",
+    "chain": "steps를 차례로 통과. 단계마다 minDays가 지나면 결정(choices)이 나오고, 고른 방법에 따라 chance × chanceMul 확률로 통과한다. 실패하면 setbackOnFail × setbackMul 확률로 한 단계 물러나고, retryDays 뒤에 다시 시도. abandon: true인 선택지는 길을 그만둔다. modifier는 성격 축에 따른 성공 확률 보정(min ~ min+span). 자동 시뮬레이션은 weightBy로 고른다.",
     "text": "직접 채워 넣는 글 자리.",
-    "social": "새 인물이 나타나고 떠나는 규칙. maxActive = 곁에 동시에 있을 수 있는 사람 수(배우자/연인 포함), meetPer30d = 30일 기준 새 인물을 만날 기본 확률(사교성이 높을수록, 곁에 사람이 적을수록 더 자주. 상한에 가까워질수록 줄어듦), names = 새 인물 이름 후보, childNames = 아이 이름 후보, drift = 단계별로 멀어져 떠날 확률(minDays: 알고 지낸 지 최소 며칠 뒤부터, when: 조건)."
+    "social": "새 인물이 나타나고 떠나는 규칙. maxActive = 곁에 동시에 있을 수 있는 사람 수(배우자/연인 포함), meetPer30d = 30일 기준 새 인물을 만날 기본 확률(사교성이 높을수록, 곁에 사람이 적을수록 더 자주. 상한에 가까워질수록 줄어듦), names = 새 인물 이름 후보, childNames = 아이 이름 후보, drift = 단계별로 멀어져 떠날 확률(minDays: 알고 지낸 지 최소 며칠 뒤부터, when: 조건).",
+    "decisions": "시뮬레이션이 플레이어에게 묻는 결정의 글. childImmortal = 성인이 된 아이를 영생으로 전환할지, familySplit = 갈라설 때 아이를 누가 키울지. {child}, {name} 사용 가능."
   },
   "social": {
-    "maxActive": 20,
+    "maxActive": 14,
     "meetPer30d": 0.5,
     "names": [
       "윤슬",
@@ -33,17 +34,14 @@
       "하율",
       "루아",
       "세아",
-      "테오",
       "루카",
       "마테오",
-      "엘리오",
       "노아",
       "레오",
       "카이",
       "일리야",
       "요나스",
       "라비",
-      "오마르",
       "미카",
       "소렌",
       "아드리안",
@@ -51,8 +49,6 @@
       "에밀",
       "사샤",
       "타오",
-      "하킴",
-      "미라",
       "이네스",
       "레일라",
       "프레야",
@@ -60,7 +56,6 @@
       "셀린",
       "하나",
       "소라",
-      "아이코",
       "노르",
       "엘라",
       "클로이",
@@ -196,7 +191,8 @@
           },
           "noPartner": true
         },
-        "chancePer30d": 0.3
+        "chancePer30d": 0.3,
+        "hook": "confessed"
       },
       {
         "from": "lover",
@@ -210,7 +206,7 @@
           }
         },
         "chancePer30d": 0.25,
-        "effect": "marry"
+        "hook": "proposed"
       }
     ],
     "cooling": [
@@ -253,27 +249,157 @@
             "id": "trace",
             "minDays": 120,
             "chance": 0.5,
-            "text": ""
+            "text": "오래된 기록 속에서 영생에 관한 흔적을 찾았다. 어떻게 할까?",
+            "choices": [
+              {
+                "id": "bold",
+                "text": "과감하게 부딪친다.",
+                "chanceMul": 1.35,
+                "setbackMul": 1.8,
+                "weightBy": [
+                  {
+                    "axis": "호기심",
+                    "per": 0.8
+                  }
+                ]
+              },
+              {
+                "id": "careful",
+                "text": "신중하게 준비한다.",
+                "chanceMul": 0.9,
+                "setbackMul": 0.4,
+                "weightBy": [
+                  {
+                    "axis": "계획성",
+                    "per": 0.8
+                  }
+                ]
+              },
+              {
+                "id": "quit",
+                "text": "이 길을 그만둔다.",
+                "abandon": true,
+                "weight": 0.15
+              }
+            ]
           },
           {
             "id": "trial1",
             "minDays": 180,
             "chance": 0.35,
-            "text": ""
+            "text": "첫 번째 시험이 눈앞에 있다.",
+            "choices": [
+              {
+                "id": "bold",
+                "text": "과감하게 부딪친다.",
+                "chanceMul": 1.35,
+                "setbackMul": 1.8,
+                "weightBy": [
+                  {
+                    "axis": "호기심",
+                    "per": 0.8
+                  }
+                ]
+              },
+              {
+                "id": "careful",
+                "text": "신중하게 준비한다.",
+                "chanceMul": 0.9,
+                "setbackMul": 0.4,
+                "weightBy": [
+                  {
+                    "axis": "계획성",
+                    "per": 0.8
+                  }
+                ]
+              },
+              {
+                "id": "quit",
+                "text": "이 길을 그만둔다.",
+                "abandon": true,
+                "weight": 0.15
+              }
+            ]
           },
           {
             "id": "trial2",
             "minDays": 365,
             "chance": 0.25,
-            "text": ""
+            "text": "두 번째 시험은 더 깊고 어둡다.",
+            "choices": [
+              {
+                "id": "bold",
+                "text": "과감하게 부딪친다.",
+                "chanceMul": 1.35,
+                "setbackMul": 1.8,
+                "weightBy": [
+                  {
+                    "axis": "호기심",
+                    "per": 0.8
+                  }
+                ]
+              },
+              {
+                "id": "careful",
+                "text": "신중하게 준비한다.",
+                "chanceMul": 0.9,
+                "setbackMul": 0.4,
+                "weightBy": [
+                  {
+                    "axis": "계획성",
+                    "per": 0.8
+                  }
+                ]
+              },
+              {
+                "id": "quit",
+                "text": "이 길을 그만둔다.",
+                "abandon": true,
+                "weight": 0.15
+              }
+            ]
           },
           {
             "id": "rite",
             "minDays": 180,
             "chance": 0.4,
-            "text": ""
+            "text": "마지막 의식을 앞두고 있다.",
+            "choices": [
+              {
+                "id": "bold",
+                "text": "과감하게 부딪친다.",
+                "chanceMul": 1.35,
+                "setbackMul": 1.8,
+                "weightBy": [
+                  {
+                    "axis": "호기심",
+                    "per": 0.8
+                  }
+                ]
+              },
+              {
+                "id": "careful",
+                "text": "신중하게 준비한다.",
+                "chanceMul": 0.9,
+                "setbackMul": 0.4,
+                "weightBy": [
+                  {
+                    "axis": "계획성",
+                    "per": 0.8
+                  }
+                ]
+              },
+              {
+                "id": "quit",
+                "text": "이 길을 그만둔다.",
+                "abandon": true,
+                "weight": 0.15
+              }
+            ]
           }
-        ]
+        ],
+        "retryDays": 90,
+        "setbackOnFail": 0.3
       },
       "convert": {
         "setbackPerYear": 0.08,
@@ -282,15 +408,85 @@
             "id": "prepare",
             "minDays": 90,
             "chance": 0.5,
-            "text": ""
+            "text": "{name}의 전환 의식을 준비하고 있다.",
+            "choices": [
+              {
+                "id": "together",
+                "text": "함께 끝까지 해 본다.",
+                "chanceMul": 1.2,
+                "setbackMul": 1.2,
+                "weightBy": [
+                  {
+                    "axis": "친밀욕구",
+                    "per": 0.6
+                  }
+                ]
+              },
+              {
+                "id": "slow",
+                "text": "서두르지 않고 천천히 한다.",
+                "chanceMul": 0.85,
+                "setbackMul": 0.4
+              },
+              {
+                "id": "stop",
+                "text": "의식을 멈춘다.",
+                "abandon": true,
+                "weight": 0.1
+              }
+            ]
           },
           {
             "id": "rite",
             "minDays": 180,
             "chance": 0.35,
-            "text": ""
+            "text": "{name}과(와) 함께 의식의 마지막 밤을 맞았다.",
+            "choices": [
+              {
+                "id": "together",
+                "text": "함께 끝까지 해 본다.",
+                "chanceMul": 1.2,
+                "setbackMul": 1.2,
+                "weightBy": [
+                  {
+                    "axis": "친밀욕구",
+                    "per": 0.6
+                  }
+                ]
+              },
+              {
+                "id": "slow",
+                "text": "서두르지 않고 천천히 한다.",
+                "chanceMul": 0.85,
+                "setbackMul": 0.4
+              },
+              {
+                "id": "stop",
+                "text": "의식을 멈춘다.",
+                "abandon": true,
+                "weight": 0.1
+              }
+            ]
           }
-        ]
+        ],
+        "retryDays": 90,
+        "setbackOnFail": 0.25
+      }
+    }
+  },
+  "decisions": {
+    "childImmortal": {
+      "text": "{child}이(가) 어른이 되었다. 곁에 두고 함께 시간을 멈출까?",
+      "choices": {
+        "convert": "곁에 남아 달라고 부탁한다 (영생 전환)",
+        "release": "자기 길을 가도록 보내 준다 (독립)"
+      }
+    },
+    "familySplit": {
+      "text": "{name}와(과) 갈라서게 되었다. 아이는 어떻게 할까?",
+      "choices": {
+        "keep": "아이는 내가 키운다",
+        "send": "{name}와(과) 함께 보낸다"
       }
     }
   }

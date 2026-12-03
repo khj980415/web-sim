@@ -25,7 +25,9 @@ export default {
     meta() {
       if (this.rel.stage === 'estranged') return `${this.rel.person.age}세, 서운한 마음이 남아 있음`
       if (this.rel.stage === 'deceased') return `${this.rel.person.age}세에 떠남`
-      return `${this.rel.person.age}세, ${this.rel.mood}`
+      return this.rel.fixed && !['lover', 'spouse'].includes(this.rel.stage)
+        ? `${this.rel.stageKo}, ${this.rel.person.age}세, ${this.rel.mood}`   // 이웃 묶음에서는 단계도 보여 준다
+        : `${this.rel.person.age}세, ${this.rel.mood}`
     },
   },
 }

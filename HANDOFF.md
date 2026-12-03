@@ -17,14 +17,17 @@
 - 성격 6축(-10~10): 사교성, 다정함, 계획성, 안정성, 호기심, 친밀욕구. 축마다 확률적으로 유전(0.5).
 - 외모 유전: 머리/눈 대립유전자(우성 순서, silver/violet은 돌연변이), 피부는 연속값, 나이에 따라 흰머리.
 - 임신: 여성만, 배우자가 이성일 때만. 가임 19~50세(영생자는 멈춘 나이 기준).
-- 양육 대상은 한 번에 1명. 양육 중 부부가 갈라서면 "내가 키움/전 배우자와 함께 내보냄" 선택(familySplit, 현재 엔진은 자동 처리).
-- 영생: 이벤트 연쇄 quest(4단계)를 끝까지 완료해야만 얻음(유대와 무관). 영생자는 convert(2단계)로 배우자를 전환 가능. 부모가 영생이면 아주 희박(2%)하게 선천 기질 유전. 슬롯: 1세대(주인공+배우자) 최대 2명, 2세대(직계 자녀) 최대 4명(가득 차면 선천 영생 없음). 영생은 노화 동결, 독립하면 영생이 풀려 멈춘 나이부터 다시 늙음.
+- 양육: 아이는 여러 명 가능하지만 막내가 SIBLING_MIN_AGE(8세) 이상이어야 다음 아이. 양육 행동은 한 번에 한 아이(양육 대상, 기본 막내)에게. 부부가 갈라서면 "내가 키움/전 배우자와 함께 보냄"을 플레이어가 고른다(familySplit 결정).
+- 영생: 이벤트 연쇄 quest(4단계)를 끝까지 완료해야만 얻음(유대와 무관). 직접 플레이할 때는 "영생의 길 찾아 나서기" 행동으로 시작하고, 단계마다 방법(과감/신중/그만두기)을 고른다. 전환 의식은 배우자에게 하는 행동으로 시작. 성인이 된 자녀의 전환도 플레이어가 고른다. 영생자는 convert(2단계)로 배우자를 전환 가능. 부모가 영생이면 아주 희박(2%)하게 선천 기질 유전. 슬롯: 1세대(주인공+배우자) 최대 2명, 2세대(직계 자녀) 최대 4명(가득 차면 선천 영생 없음). 영생은 노화 동결, 독립하면 영생이 풀려 멈춘 나이부터 다시 늙음.
 - 가계도: 사람을 삭제하지 않고 status만 바꿈(사망/연락 두절/독립). 독립한 사람은 요약 소식만.
 - 이벤트: hook(contact 기본, marry, birth, independent, estranged, reconciled), choices(weight/weightBy, effects: short/bond/setFlag/clearFlag/next/afterDays), chainOnly, text는 문자열 또는 변형 목록(마지막은 when 없음), 이름 붙인 conditions, 조건 키 short/bond/peak/mood/romance/noPartner/flag:이름, 연산자 gte/gt/lte/lt/eq. 문장 토큰 {name} {me} {child}, 조사 이(가) 등은 자동 교정.
 
 ## 4. 파일 구조와 실행
 ```
 data/events.json, data/milestones.json   게임 데이터 (events.json의 _doc에 필드 설명)
+data/npcs.json                           처음부터 마을에 사는 이웃 (떠나지 않음)
+data/actions.json                        플레이어 행동, 한 턴 행동 횟수, 양육 행동
+src/saves.js                             저장 칸 3개, 파일 내보내기/불러오기
 src/engine/game-data.js                  조건 평가·검증 (validateEvents/validateMilestones)
 src/engine/engine.js                     createGame(opts) — Node/브라우저 공용 엔진
 src/App.vue, src/components/*.vue        Vue 3 화면 (Options API)
@@ -35,8 +38,9 @@ tests/                                   node:test
 - `npm run dev` / `npm run build` / `npm run preview`
 - `node sim.js [seed] [years] [fast|slow]` (EVENTS=1, DEBUG=1, PLAYER_GENDER=M)
 - `npm test` (= `node --test tests/game-data.test.mjs tests/engine.test.mjs`; Node 22에서 `node --test tests/`는 실패)
-- 엔진 API: `advance()`→{over,blocked}, `choose(id)`, `setMode`, `setFocus(id)`, `snapshot()`, `personLog(id)`, `exportState()/importState()`, `logs`. interactive:true면 선택지 이벤트가 대기열에 쌓이고 choose 전까지 시간이 멈춤.
-- 화면 저장은 localStorage(`oraora-save-v1`)에 exportState를 저장.
+- 엔진 API: `advance()`→{over,blocked}, `choose(id)`, `act(행동id, 대상id)`, `setParentFocus(id)`, `setMode`, `setFocus(id)`, `snapshot()`, `personLog(id)`, `exportState()/importState()`, `logs`. interactive:true면 선택지 이벤트가 대기열에 쌓이고 choose 전까지 시간이 멈춤.
+- 화면 저장은 localStorage `oraora-slot-1~3`에 exportState(v2)를 자동 저장. 예전 `oraora-save-v1`은 1번 칸으로 옮김. v1 저장도 불러올 수 있음.
+- 대기열(pendingQueue)은 두 종류: type 'event'(이벤트 선택지)와 type 'decision'(quest/convert/childImmortal/familySplit). 자동 시뮬레이션에서는 봇이 바로 고른다.
 
 ## 5. 지금까지 한 일
 - 설계 확정, JSON 분리와 검증기(상세 한국어 오류), 테스트 20개 통과.
@@ -47,15 +51,17 @@ tests/                                   node:test
 - 소홀해서 떨어진 관계는 단절 대신 멀어짐(친구→지인, 지인→떠남). 다툼(분위기 나쁨)이나 연인·배우자만 단절.
 - 입양: 아이를 낳을 수 없는 부부(동성, 가임 나이 밖)는 입양(hook adopt). 결혼 기준 완화(연인 42, 결혼 64).
 - 정리(compact): 5년 전에 멀어지거나 떠난 남은 해마다 저장에서 삭제(가족·배우자 이력·부모는 남김). 저장 시 logs의 line(CLI용)은 뺌.
+- 이웃 NPC 10명(npcs.json): 떠나지 않고 maxActive에 안 셈, 화면에 "이웃" 묶음. 상대가 먼저 고백/청혼(transitions의 hook: confessed/proposed → 선택지 효과 stage).
+- 플레이어 행동(actions.json): 안부, 선물, 고백, 청혼, 헤어지기, 화해, 영생 의식, 양육 5종. 한 턴 행동 횟수(빠르게 3/천천히 2), 사람별 쿨다운, 성공 확률은 화면에 말로("해 볼 만함").
 - 자동 흐름은 선택 이벤트에서 꺼지지 않고, 고르면 다시 흐른다.
 - 아바타: 사람마다 고정 생김새(styleOf: hairStyle/cloth/collar, 난수 미사용), 머리 모양 성별당 4종, 아기/아이/노인 표현.
 - Vue 화면: 시작 화면, 날짜/계절, 시간 컨트롤, 일기장, 선택 카드, 나/관계/가계도, 인물 시트(성격·생애 기록), SVG 아바타(유전자 반영), 함께 보내기(포커스), 이어하기.
 
 ## 6. 예정된 작업 / 알려진 한계
-1. 시간 배분과 "관계 시작" 설계: 새 인물은 자동으로 만나고 떠난다(social). 연애 고백/청혼 같은 플레이어 행동이 필요.
+1. 행동 확장: 사람끼리의 관계(친구의 친구, 소개), 이웃마다 고유 이벤트(npc별 when 조건), 선물 종류.
 2. NPC 다양성과 이벤트 대량 추가(특히 연인/부부/양육/영생 이벤트), 사용자가 직접 쓰는 본 문장으로 교체.
-3. 양육 화면: 아이 한 명 집중 양육, 양육 선택이 성격에 영향, 부부 단절 시 선택 UI.
-4. 영생 퀘스트·전환 연쇄의 선택형 이벤트화(현재는 확률 진행).
+3. 양육: 부모-자녀 관계 수치(지금은 함께한 횟수만), 성장 단계별 양육 이벤트.
+4. 영생 퀘스트 단계별 본문 글과 결과 글 작성.
 5. 밸런스: 데모 이벤트 추가 후 단절이 25% 줄어드는 등 흐름이 변함. 장기 시뮬레이션으로 재조정 필요.
-6. Phaser 장면(선택 사항), 사운드, 저장 슬롯, 설정(테마/글자 크기).
+6. Phaser 장면(선택 사항), 사운드, 설정(테마/글자 크기).
 7. Yuka(게임 AI 라이브러리): 이 프로젝트의 핵심(턴제 사회 시뮬)에는 맞지 않음. 공간 이동/군집/내비메시용. Phaser 장면에서만 고려.

@@ -1,5 +1,5 @@
 <template>
-  <StartScreen v-if="phase === 'start'" :has-save="hasSave" @start="startNew" @continue="loadSave" />
+  <StartScreen v-if="phase === 'start'" :slots="slots" :message="message" @start="startNew" @continue="loadSave" @export="exportSlot" @delete="removeSlot" @import="importSlot" />
   <div v-else class="app">
     <!-- 왼쪽: 나, 시간, 가계도 -->
     <aside class="pane pane--left" aria-label="나와 가족">
@@ -15,6 +15,12 @@
         </div>
       </section>
       <p v-if="snap.pregnant" class="note">새로운 소식을 기다리고 있어요.</p>
+      <p v-if="snap.player.quest" class="note">영생의 길 {{ snap.player.quest.stage }}/{{ snap.player.quest.total }}단계를 걷는 중</p>
+      <div v-if="snap.selfActions.length" class="acts">
+        <button v-for="a in snap.selfActions" :key="a.id" class="act" type="button" :disabled="!a.ok || !!snap.pending" :title="a.reason || ''" @click="doAct(a.id, snap.player.id)">
+          <span>{{ a.label }}</span><span v-if="a.reason" class="act__sub">{{ a.reason }}</span>
+        </button>
+      </div>
 
       <section class="block" aria-labelledby="h-time">
         <h2 id="h-time" class="block__title">시간</h2>
@@ -26,12 +32,24 @@
           <label class="seg__opt"><input type="radio" name="mode" value="slow" :checked="snap.mode === 'slow'" @change="setMode('slow')"><span>천천히 (2주)</span></label>
           <label class="seg__opt"><input type="radio" name="mode" value="fast" :checked="snap.mode === 'fast'" @change="setMode('fast')"><span>빠르게 (한 달)</span></label>
         </div>
+        <p class="note">이번 {{ snap.mode === 'fast' ? '달' : '2주' }}에 할 수 있는 일 <strong>{{ snap.ap.left }}</strong>/{{ snap.ap.max }}번. 사람 이름을 누르면 할 수 있는 일이 보여요.</p>
         <p v-if="playing && snap.pending" class="note">선택을 기다리는 중이에요. 고르면 다시 흘러가요.</p>
       </section>
+
+      <ParentingPanel v-if="snap.parenting" :view="snap.parenting" :busy="!!snap.pending" @act="doAct" @pick="pickChild" @open="open" />
 
       <section class="block" aria-labelledby="h-tree">
         <h2 id="h-tree" class="block__title">가계도</h2>
         <ul class="tree"><TreeNode :node="snap.tree" @open="open" /></ul>
+      </section>
+
+      <section class="block" aria-labelledby="h-save">
+        <h2 id="h-save" class="block__title">저장 ({{ slot }}번 칸, 자동 저장)</h2>
+        <p v-if="message" class="note note--warn" role="status">{{ message }}</p>
+        <div class="time">
+          <button class="btn" type="button" @click="downloadState(game.exportState())">파일로 내보내기</button>
+          <button class="btn btn--quiet" type="button" @click="toStart">처음 화면</button>
+        </div>
       </section>
     </aside>
 
@@ -84,7 +102,7 @@
       </details>
     </aside>
 
-    <PersonSheet v-if="sheetPerson" :person="sheetPerson" :log="sheetLog" @close="sheetId = null" />
+    <PersonSheet v-if="sheetPerson" :person="sheetPerson" :log="sheetLog" :rel="sheetRel" :actions="sheetActions" :ap="snap.ap" :result="actResult" :busy="!!snap.pending" @act="doAct" @close="closeSheet" />
   </div>
 </template>
 
@@ -92,6 +110,10 @@
 import { markRaw } from 'vue'
 import events from '../data/events.json'
 import milestones from '../data/milestones.json'
+import npcs from '../data/npcs.json'
+import actions from '../data/actions.json'
+import { migrateLegacy, listSlots, loadSlot, saveSlot, deleteSlot, downloadState, readStateFile } from './saves.js'
+import ParentingPanel from './components/ParentingPanel.vue'
 import { createGame } from './engine/engine.js'
 import StartScreen from './components/StartScreen.vue'
 import PersonAvatar from './components/PersonAvatar.vue'
@@ -99,11 +121,10 @@ import RelationItem from './components/RelationItem.vue'
 import TreeNode from './components/TreeNode.vue'
 import PersonSheet from './components/PersonSheet.vue'
 
-const SAVE_KEY = 'oraora-save-v1'
-const readSave = () => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) } catch { return null } }
 // 사람 목록 묶음: 단계별로 나누고, 사람이 많은 묶음(지인, 새로 만난 사람)은 처음에 접어 둔다
 const GROUPS = [
   { key: 'close', label: '연인과 배우자', stages: ['spouse', 'lover'], open: true },
+  { key: 'neighbor', label: '이웃', neighbor: true, open: true },
   { key: 'friend', label: '친구', stages: ['friend'], open: true },
   { key: 'acq', label: '지인', stages: ['acquaintance'], open: false },
   { key: 'new', label: '새로 만난 사람', stages: ['stranger'], open: false },
@@ -113,9 +134,10 @@ const GROUPS = [
 
 export default {
   name: 'App',
-  components: { StartScreen, PersonAvatar, RelationItem, TreeNode, PersonSheet },
+  components: { StartScreen, PersonAvatar, RelationItem, TreeNode, PersonSheet, ParentingPanel },
   data() {
-    return { phase: 'start', game: null, snap: null, feed: [], playing: false, timer: null, showMinor: false, feedLimit: 60, sheetId: null, hasSave: !!readSave() }
+    migrateLegacy()
+    return { phase: 'start', game: null, snap: null, feed: [], playing: false, timer: null, showMinor: false, feedLimit: 60, sheetId: null, slot: 1, slots: listSlots(), message: '', actResult: null }
   },
   computed: {
     visibleFeed() { return this.showMinor ? this.feed : this.feed.filter((e) => !e.minor) },
@@ -130,8 +152,16 @@ export default {
       }
       return out
     },
+    // 이웃은 연인·배우자가 아니면 "이웃" 묶음에, 나머지는 단계별 묶음에
     relGroups() {
-      return GROUPS.map((g) => ({ ...g, items: this.snap.relations.filter((r) => g.stages.includes(r.stage)) })).filter((g) => g.items.length)
+      const inGroup = (g, r) => (g.neighbor ? r.fixed && !['spouse', 'lover'].includes(r.stage) : g.stages.includes(r.stage) && (!r.fixed || g.key === 'close'))
+      return GROUPS.map((g) => ({ ...g, items: this.snap.relations.filter((r) => inGroup(g, r)) })).filter((g) => g.items.length)
+    },
+    sheetRel() { return this.sheetId == null ? null : this.snap.relations.find((r) => r.id === this.sheetId) ?? null },
+    sheetActions() {
+      if (this.sheetId == null) return []
+      if (this.sheetId === this.snap.player.id) return this.snap.selfActions
+      return this.sheetRel?.actions ?? []
     },
     activeCount() { return this.snap.relations.filter((r) => r.stage !== 'deceased').length },
     sheetPerson() {
@@ -143,22 +173,40 @@ export default {
   },
   beforeUnmount() { this.stop() },
   methods: {
-    make(opts) { return markRaw(createGame({ events, milestones, interactive: true, ...opts })) },
-    attach(game) { this.game = game; this.phase = 'play'; this.refresh() },
-    startNew({ name, gender }) { this.attach(this.make({ seed: Math.floor(Math.random() * 1e9), playerName: name, playerGender: gender, mode: 'slow' })); this.persist() },
-    loadSave() {
-      const s = readSave()
+    downloadState,
+    make(opts) { return markRaw(createGame({ events, milestones, npcs, actions, interactive: true, ...opts })) },
+    attach(game, slot) { this.game = game; this.slot = slot; this.message = ''; this.phase = 'play'; this.refresh() },
+    startNew({ slot, name, gender }) { this.attach(this.make({ seed: Math.floor(Math.random() * 1e9), playerName: name, playerGender: gender, mode: 'slow' }), slot); this.persist() },
+    loadSave(n) {
+      const s = loadSlot(n)
       if (!s) return
-      const g = this.make({ seed: s.seed })
-      g.importState(s)
-      this.attach(g)
+      try {
+        const g = this.make({ seed: s.seed })
+        g.importState(s)
+        this.attach(g, n)
+      } catch (e) { this.message = `${n}번 칸을 불러오지 못했어요: ${e.message}` }
     },
-    restart() { this.stop(); try { localStorage.removeItem(SAVE_KEY) } catch { /* 저장소를 못 쓰는 환경 */ } this.hasSave = false; this.game = null; this.phase = 'start' },
+    exportSlot(n) { const s = loadSlot(n); if (s) downloadState(s) },
+    removeSlot(n) { deleteSlot(n); this.slots = listSlots() },
+    async importSlot({ slot, file }) {
+      try {
+        const state = await readStateFile(file)
+        this.make({ seed: state.seed }).importState(state)   // 불러올 수 있는지 먼저 확인
+        if (!saveSlot(slot, state)) throw new Error('브라우저 저장 공간이 부족해요')
+        this.message = `${slot}번 칸에 불러왔어요.`
+      } catch (e) { this.message = `불러오지 못했어요: ${e.message}` }
+      this.slots = listSlots()
+    },
+    toStart() { this.stop(); this.persist(); this.game = null; this.sheetId = null; this.slots = listSlots(); this.phase = 'start' },
+    restart() { this.stop(); deleteSlot(this.slot); this.game = null; this.slots = listSlots(); this.phase = 'start' },
     refresh() {
       this.snap = this.game.snapshot()
       this.feed = this.game.logs.filter((e) => e.text).slice(-400).reverse()
     },
-    persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.game.exportState())); this.hasSave = true } catch { /* 저장소를 못 쓰는 환경 */ } },
+    persist() {
+      if (!this.game) return
+      if (!saveSlot(this.slot, this.game.exportState())) this.message = '브라우저 저장 공간이 부족해서 자동 저장을 못 했어요. 파일로 내보내 두세요.'
+    },
     step() {
       if (this.snap.pending || this.snap.over) return   // 선택을 기다리는 동안은 시간이 멈춘다 (자동 흐름은 켜진 채로 둔다)
       const r = this.game.advance()
@@ -175,7 +223,17 @@ export default {
     choose(id) { this.game.choose(id); this.refresh(); this.persist() },
     setMode(m) { this.game.setMode(m); this.refresh(); if (this.playing) { this.stop(); this.togglePlay() } },
     focus(id) { this.game.setFocus(id); this.refresh() },
-    open(id) { this.sheetId = id },
+    open(id) { this.sheetId = id; this.actResult = null },
+    closeSheet() { this.sheetId = null; this.actResult = null },
+    doAct(id, targetId) {
+      try {
+        const r = this.game.act(id, targetId)
+        this.actResult = r.text ? { success: r.success, text: r.text } : null
+      } catch (e) { this.actResult = { success: false, text: e.message } }
+      this.refresh()
+      this.persist()
+    },
+    pickChild(id) { this.game.setParentFocus(id); this.refresh() },
   },
 }
 </script>
