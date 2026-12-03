@@ -9,7 +9,19 @@
     "immortality": "영생은 chains.quest를 끝까지 완료해야만 얻는다. 영생자는 chains.convert로 배우자를 전환시킬 수 있다.",
     "slots": "gen1 = 주인공 + 배우자, gen2 = 1세대의 직계 자녀. 2세대가 가득 차면 선천 영생은 태어나지 않는다.",
     "chain": "steps를 차례로 통과. 단계마다 minDays 이후부터 30일 기준 chance 확률로 통과하고, 못 하면 setbackPerYear 확률로 한 단계 후퇴. modifier는 성격 축에 따른 성공 확률 보정(min ~ min+span).",
-    "text": "직접 채워 넣는 글 자리."
+    "text": "직접 채워 넣는 글 자리.",
+    "social": "새 인물이 나타나고 떠나는 규칙. maxActive = 곁에 동시에 있을 수 있는 사람 수(배우자/연인 포함), meetPer30d = 30일 기준 새 인물을 만날 확률(사교성이 높을수록 더 자주), names = 새 인물 이름 후보, drift = 단계별로 멀어져 떠날 확률(minDays: 알고 지낸 지 최소 며칠 뒤부터, when: 조건)."
+  },
+  "social": {
+    "maxActive": 6,
+    "meetPer30d": 0.16,
+    "names": ["윤슬", "가온", "다솜", "로운", "세찬", "아린", "은호", "한결", "보미", "지안", "새봄", "이든", "여름", "단우", "해솔", "초아", "온유", "바다", "도담", "별하", "주원", "시안", "하늘", "누리", "재희", "서진", "유진", "현우", "미르", "슬기", "다온", "윤재", "지율", "선우", "나윤", "태오", "은재", "하율", "규리", "연우", "소담", "이현", "채아", "승호", "다인", "건우", "마루", "수빈", "예린", "준서", "아라", "정우", "봄이", "하진", "루아", "도하", "세아", "진솔", "한별", "우진"],
+    "drift": [
+      { "stage": "stranger", "minDays": 240, "chancePer30d": 0.10, "when": { "bond": { "lt": 8 } } },
+      { "stage": "acquaintance", "minDays": 365, "chancePer30d": 0.05, "when": { "bond": { "lt": 18 } } },
+      { "stage": "friend", "minDays": 730, "chancePer30d": 0.012, "when": { "bond": { "lt": 40 } } },
+      { "stage": "estranged", "minDays": 1095, "chancePer30d": 0.03 }
+    ]
   },
   "relationStages": {
     "transitions": [

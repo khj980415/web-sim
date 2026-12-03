@@ -2,7 +2,7 @@
   "schema": 2,
   "_doc": {
     "event": "관계 이벤트 하나. 같은 데이터를 Node 시뮬레이션, Vue, Phaser 어디서든 그대로 읽는다.",
-    "hook": "이벤트가 나오는 시점. contact(기본, 만나서 생기는 일상 이벤트) / marry(결혼) / birth(출산) / independent(자녀 독립) / estranged(단절) / reconciled(재회). 해당 시점이 오면 그 hook의 이벤트 풀에서 가중치(weight)대로 하나가 뽑힌다. 코드는 건드리지 않고 데이터만 추가하면 된다.",
+    "hook": "이벤트가 나오는 시점. contact(기본, 만나서 생기는 일상 이벤트) / marry(결혼) / birth(출산) / independent(자녀 독립) / estranged(단절) / reconciled(재회) / meet(새 인물을 처음 만남) / parted(가까워지지 못한 사람이 자연스럽게 떠남). 해당 시점이 오면 그 hook의 이벤트 풀에서 가중치(weight)대로 하나가 뽑힌다. 코드는 건드리지 않고 데이터만 추가하면 된다.",
     "base": "contact 이벤트의 기본 변화량. 양수는 좋은 일, 음수는 나쁜 일. 두 사람의 성격 궁합에 따라 실제 변화량이 달라진다. 다른 hook이나 chainOnly 이벤트는 생략 가능.",
     "axes / rule": "궁합 계산에 쓰는 성격 축과 방식. similar = 비슷할수록 좋음 / higher = 높을수록 좋음 / min = 둘 중 낮은 쪽이 낮으면 나쁜 일이 커짐.",
     "minStage": "이 관계 단계 이상에서만 발생 (stranger < acquaintance < friend < lover < spouse).",
@@ -495,6 +495,63 @@
       "effects": [
         {
           "bond": 3
+        }
+      ]
+    },
+    {
+      "id": "first_meet",
+      "hook": "meet",
+      "text": "낯선 얼굴의 {name}이(가) 눈에 들어왔다.",
+      "choices": [
+        {
+          "id": "greet_first",
+          "text": "먼저 다가가 인사를 건넸다.",
+          "weightBy": [
+            {
+              "axis": "사교성",
+              "per": 0.8
+            }
+          ],
+          "effects": [
+            {
+              "short": 4
+            },
+            {
+              "bond": 2
+            }
+          ]
+        },
+        {
+          "id": "just_nod",
+          "text": "가볍게 고개만 숙이고 지나쳤다.",
+          "weightBy": [
+            {
+              "axis": "사교성",
+              "per": -0.6
+            }
+          ],
+          "effects": [
+            {
+              "short": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "faded_away",
+      "hook": "parted",
+      "text": [
+        {
+          "when": {
+            "peak": {
+              "gte": 25
+            }
+          },
+          "text": "한때 가까웠던 {name}의 소식이 어느새 들려오지 않았다."
+        },
+        {
+          "text": "{name}의 이름을 떠올리는 날이 점점 줄어들었다."
         }
       ]
     }

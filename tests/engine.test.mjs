@@ -45,3 +45,13 @@ test('포커스는 관계 id가 있어야 하고 다시 누르면 풀린다', ()
   g.setFocus(id); assert.equal(g.snapshot().focusId, null)
   assert.throws(() => g.setFocus(9999), /관계가 없는/)
 })
+
+test('새 인물이 나타나고, 가까워지지 못한 사람은 떠난다 (목록 인원은 상한을 넘지 않음)', () => {
+  const ms = load('milestones.json')
+  const g = make(); let maxShown = 0
+  for (let i = 0; i < 12 * 30; i++) { g.advance(); maxShown = Math.max(maxShown, g.snapshot().relations.filter((r) => r.stage !== 'deceased').length) }
+  const s = g.snapshot()
+  assert.ok(s.stats.met > 0, '새로 만난 사람이 있어야 함')
+  assert.ok(s.stats.parted > 0, '멀어진 사람이 있어야 함')
+  assert.ok(maxShown <= ms.social.maxActive, `곁에 있는 사람 ${maxShown}명 > 상한 ${ms.social.maxActive}`)
+})

@@ -8,7 +8,7 @@
       </div>
       <div class="controls" role="group" aria-label="시간 흐름">
         <button class="btn btn--primary" type="button" :disabled="!!snap.pending || snap.over" @click="step">한 턴 보내기</button>
-        <button class="btn" type="button" :disabled="!!snap.pending || snap.over" :aria-pressed="playing" @click="togglePlay">{{ playing ? '잠시 멈추기' : '계속 흐르게 하기' }}</button>
+        <button class="btn" type="button" :disabled="snap.over" :aria-pressed="playing" @click="togglePlay">{{ playing ? '잠시 멈추기' : '계속 흐르게 하기' }}</button>
         <div class="seg" role="radiogroup" aria-label="흐름 속도">
           <label class="seg__opt"><input type="radio" name="mode" value="slow" :checked="snap.mode === 'slow'" @change="setMode('slow')"><span>천천히</span></label>
           <label class="seg__opt"><input type="radio" name="mode" value="fast" :checked="snap.mode === 'fast'" @change="setMode('fast')"><span>빠르게</span></label>
@@ -27,7 +27,8 @@
         </div>
 
         <div v-if="snap.pending" class="card card--ask" aria-live="polite">
-          <h3 class="card__title">{{ snap.pending.partnerName ? snap.pending.partnerName + '와(과)' : '지금' }}</h3>
+          <h3 class="card__title">{{ snap.pending.title }}</h3>
+          <p v-if="playing" class="card__hint">고르고 나면 시간이 다시 흘러가요.</p>
           <p class="card__text">{{ snap.pending.text || '어떻게 할까요?' }}</p>
           <div class="choices">
             <button v-for="c in snap.pending.choices" :key="c.id" class="choice" type="button" @click="choose(c.id)">{{ c.text || c.id }}</button>
@@ -127,9 +128,10 @@ export default {
     },
     persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.game.exportState())); this.hasSave = true } catch { /* 저장소를 못 쓰는 환경 */ } },
     step() {
+      if (this.snap.pending || this.snap.over) return   // 선택을 기다리는 동안은 시간이 멈춘다 (자동 흐름은 켜진 채로 둔다)
       const r = this.game.advance()
       this.refresh()
-      if (r.blocked || r.over) this.stop()
+      if (r.over) this.stop()
       this.persist()
     },
     togglePlay() {

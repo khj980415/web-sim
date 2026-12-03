@@ -3,7 +3,7 @@
     <button class="rel__who" type="button" @click="$emit('open', rel.id)">
       <PersonAvatar :avatar="rel.person.avatar" :size="52" bg="var(--paper-2)" />
       <span class="rel__text">
-        <strong>{{ rel.name }}</strong>
+        <strong>{{ rel.name }}<span v-if="rel.isNew && rel.stage !== 'deceased'" class="tag">새로 만남</span></strong>
         <span>{{ rel.stageKo }} · {{ rel.mood }}</span>
       </span>
     </button>

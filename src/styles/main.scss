@@ -99,6 +99,7 @@ button { cursor: pointer; }
   &--moment &__text { font-weight: 700; } }
 .card--ask { background: var(--honey); color: var(--on-honey); margin-bottom: 20px; padding: 28px 28px 24px;
   .card__title { font: 700 22px/1.3 var(--serif); }
+  .card__hint { font-size: 15px; opacity: .8; margin-top: 2px; }
   .card__text { font: 400 20px/1.7 var(--serif); margin: 8px 0 18px; } }
 .card--end { background: var(--paper-3); margin-bottom: 20px; display: grid; gap: 14px; justify-items: start; .card__title { font: 700 22px/1.3 var(--serif); } }
 .choices { display: grid; gap: 10px; }
@@ -112,6 +113,7 @@ button { cursor: pointer; }
   &__who { display: flex; gap: 14px; align-items: center; border: 0; background: none; padding: 0; text-align: left; }
   &__text { display: grid; strong { font: 700 18px/1.3 var(--serif); } span { color: var(--ink-soft); font-size: 15px; } }
   &__note { font-size: 15px; color: var(--ink-soft); }
+  .tag { display: inline-block; margin-left: 8px; padding: 1px 10px; border-radius: 999px; background: var(--good); color: var(--ink); font: 400 13px/1.6 var(--sans); vertical-align: 2px; }
   &--lover .meter i, &--spouse .meter i { background: var(--rose); } }
 .meter { width: 100%; height: 10px; border-radius: 999px; background: var(--paper-3); overflow: hidden; i { display: block; height: 100%; border-radius: 999px; background: var(--moss); transition: width .5s ease; } }
 

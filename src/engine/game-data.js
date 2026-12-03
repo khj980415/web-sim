@@ -17,7 +17,7 @@ const FLAG_RE = /^flag:[A-Za-z0-9_]+$/   // "flag:promised": true  → 관계에
 const NAME_RE = /^[A-Za-z0-9_]+$/
 const RULES = ['similar', 'higher', 'min']
 const MILESTONE_EFFECTS = ['marry']
-export const HOOKS = ['contact', 'marry', 'birth', 'independent', 'estranged', 'reconciled']
+export const HOOKS = ['contact', 'marry', 'birth', 'independent', 'estranged', 'reconciled', 'meet', 'parted']
 const EFFECT_KEYS = ['short', 'bond', 'setFlag', 'clearFlag', 'next', 'afterDays']
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 
@@ -242,6 +242,22 @@ export function validateMilestones(data, { axes, stages }) {
   if (!(isNum(im.innateChance) && im.innateChance >= 0 && im.innateChance <= 1)) errs.push('immortality.innateChance: 0~1 숫자여야 합니다')
   checkChain(im.chains.quest, 'immortality.chains.quest', axes, errs, { needMinAge: true })
   checkChain(im.chains.convert, 'immortality.chains.convert', axes, errs, { needMinAge: false })
+
+  // social(선택): 새 인물이 나타나고 떠나는 규칙
+  const so = data.social
+  if (so !== undefined) {
+    if (!(Number.isInteger(so.maxActive) && so.maxActive >= 1)) errs.push('social.maxActive: 1 이상의 정수여야 합니다')
+    if (!isProb(so.meetPer30d)) errs.push('social.meetPer30d: 0 초과 1 이하여야 합니다')
+    if (!Array.isArray(so.names) || so.names.length < 4 || so.names.some((n) => typeof n !== 'string' || !n)) errs.push('social.names: 이름 문자열을 4개 이상 넣어 주세요')
+    if (!Array.isArray(so.drift)) errs.push('social.drift: 목록이어야 합니다')
+    else so.drift.forEach((d, i) => {
+      const w = `social.drift[${i}]`
+      if (!stages.includes(d.stage) && d.stage !== 'estranged') errs.push(`${w}: stage는 관계 단계 또는 estranged여야 합니다`)
+      if (!isProb(d.chancePer30d)) errs.push(`${w}: chancePer30d는 0 초과 1 이하여야 합니다`)
+      if (d.minDays !== undefined && !(isNum(d.minDays) && d.minDays >= 0)) errs.push(`${w}: minDays는 0 이상의 숫자여야 합니다`)
+      checkWhen(d.when, `${w}.when`, errs)
+    })
+  }
   fail('milestones.json', errs)
   return data
 }

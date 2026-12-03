@@ -80,8 +80,8 @@ function emit(e) {
 // 화면용 문장: 앞의 이모지와 숫자가 든 괄호(디버그 수치)를 떼어 낸다
 const EMOJI_LEAD = /^[\p{Extended_Pictographic}\u200d\uFE0F\s]+/u
 const cleanUi = (m) => m.replace(EMOJI_LEAD, '').replace(/\s*\([^)]*\d[^)]*\)/g, '').trim()
-const KIND_BY_EMOJI = { '💬': 'relation', '🍂': 'cooled', '💔': 'loss', '🤝': 'reunion', '✨': 'immortal', '🧬': 'immortal', '📜': 'quest', '🤰': 'pregnancy', '👶': 'birth', '🍼': 'birth', '🚪': 'independent', '🧳': 'departed', '💍': 'married', '👨': 'family' }
-const GOOD_KINDS = new Set(['relation', 'reunion', 'immortal', 'pregnancy', 'birth', 'married'])
+const KIND_BY_EMOJI = { '🌱': 'meet', '🍃': 'parted', '💬': 'relation', '🍂': 'cooled', '💔': 'loss', '🤝': 'reunion', '✨': 'immortal', '🧬': 'immortal', '📜': 'quest', '🤰': 'pregnancy', '👶': 'birth', '🍼': 'birth', '🚪': 'independent', '🧳': 'departed', '💍': 'married', '👨': 'family' }
+const GOOD_KINDS = new Set(['meet', 'relation', 'reunion', 'immortal', 'pregnancy', 'birth', 'married'])
 const BAD_KINDS = new Set(['loss', 'cooled', 'departed', 'death'])
 const QUIET_KINDS = new Set(['quest', 'system'])
 function kindOf(m) {
@@ -180,7 +180,7 @@ function makePerson(o) {
 // ===================== 관계 =====================
 const STAGES = ['stranger', 'acquaintance', 'friend', 'lover', 'spouse']
 const STAGE_IDX = Object.fromEntries(STAGES.map((s, i) => [s, i]))
-const STAGE_KO = { stranger: '남남', acquaintance: '지인', friend: '친구', lover: '연인', spouse: '배우자', estranged: '단절', deceased: '사별' }
+const STAGE_KO = { stranger: '처음 만난 사이', acquaintance: '지인', friend: '친구', lover: '연인', spouse: '배우자', estranged: '단절', deceased: '사별', gone: '멀어짐' }
 const CONTACT_PER_30D = { stranger: 1.5, acquaintance: 2, friend: 2.5, lover: 3.5, spouse: 3.5 }
 
 // 이벤트와 마일스톤은 JSON 데이터에서 읽고, 불러오는 즉시 검증한다 (오타가 있으면 어디가 틀렸는지 알려 준다).
@@ -190,6 +190,7 @@ const NAMED = ED.conditions                                   // 이름 붙인 �
 const EVENT_BY_ID = new Map(EVENTS.map((e) => [e.id, e]))
 const MS = validateMilestones(opts.milestones, { axes: AXES, stages: STAGES })
 const SLOTS = MS.immortality.slots
+const SOCIAL = MS.social ?? { maxActive: 3, meetPer30d: 0, names: [], drift: [] }   // social이 없으면 예전처럼 고정 인물만
 const fit = (rule, a, b) =>
   rule === 'similar' ? 1 - Math.abs(a - b) / 20 :
   rule === 'higher' ? (a + b + 20) / 40 :
@@ -234,14 +235,14 @@ function overallCompat(a, b) {
 }
 function makeRel(a, b) {
   const r = {
-    a: a.id, b: b.id, short: 0, bond: 0, peak: 0, stage: 'stranger', romance: chance(0.75), flags: {}, queued: null,
+    a: a.id, b: b.id, since: day, short: 0, bond: 0, peak: 0, stage: 'stranger', romance: chance(0.75), flags: {}, queued: null,
     compat: overallCompat(a, b), resent: { [a.id]: 0, [b.id]: 0 },
   }
   rels.push(r)
   return r
 }
 
-const stats = { converted: 0, innate: 0, pos: 0, neg: 0, estranged: 0, reconciled: 0, births: 0, deaths: 0, immortal: 0, independent: 0 }
+const stats = { met: 0, parted: 0, converted: 0, innate: 0, pos: 0, neg: 0, estranged: 0, reconciled: 0, births: 0, deaths: 0, immortal: 0, independent: 0 }
 
 // ---------- 이벤트 실행: 조건 컨텍스트, 시점 훅, 선택지와 결과 ----------
 function relCtx(r) {
@@ -331,7 +332,7 @@ function setStage(r, s) {
 
 function updateRel(r) {
   const A = player, B = other(r)
-  if (r.stage === 'deceased') return
+  if (r.stage === 'deceased' || r.stage === 'gone') return
   if (r.stage === 'estranged') return estrangedStep(r, B)
 
   const partner = partnerRel()
@@ -419,6 +420,7 @@ function estrangedStep(r, B) {
   const worst = Math.max(...Object.values(r.resent))
   if (worst < CFG.RECONCILE_BELOW && chance(perTurn(CFG.RECONCILE_CHANCE_PER_30D))) {
     r.stage = 'friend'
+    r.since = day
     r.bond = r.peak * 0.4
     r.peak = r.bond
     r.short = 0
@@ -618,7 +620,9 @@ function die(p) {
   const r = rels.find((x) => x.a === p.id || x.b === p.id)
   if (r) {
     if (r.stage === 'spouse') note(player, 'bereaved', `배우자 ${p.name} 사별`)
+    r.prevStage = r.stage
     r.stage = 'deceased'
+    if (focusId === p.id) focusId = null
   }
   for (const c of people.values()) if (c.parents.includes(p.id) && c.id !== p.id) note(c, 'bereaved', `${p.name} 사망 소식`)
   if (p === player) ended = true
@@ -661,16 +665,6 @@ function lifeStep() {
   }
 }
 
-// ===================== 한 턴 =====================
-function turn() {
-  day += DT
-  for (const r of rels) updateRel(r)
-  questStep()
-  pregnancyStep()
-  childStep()
-  lifeStep()
-}
-
 // ===================== 초기 설정 =====================
 let player = makePerson({
   name: playerName, born: -(20 * 365 + randInt(0, 364)), genes: randomGenes(), traits: randomTraits(),
@@ -685,10 +679,65 @@ const candidates = ['하람', '이솔', '나래'].map((n, i) =>
   }))
 for (const c of candidates) makeRel(player, c)
 
+// ===================== 새로운 만남 / 멀어짐 =====================
+// 곁에 있는 사람은 고정이 아니다. 가끔 새 사람을 만나고, 가까워지지 못한 사람은 자연스럽게 떠난다.
+// 규칙은 data/milestones.json의 social (maxActive, meetPer30d, names, drift)
+const ACTIVE_STAGES = new Set(['stranger', 'acquaintance', 'friend', 'lover', 'spouse', 'estranged'])
+const activeRels = () => rels.filter((r) => ACTIVE_STAGES.has(r.stage))
+
+function meetSomeone() {
+  const used = new Set([...people.values()].filter((p) => p.status !== 'deceased').map((p) => p.name))
+  const free = SOCIAL.names.filter((n) => !used.has(n))
+  const name = free.length ? pick(free) : pick(SOCIAL.names)
+  const age = clamp(ageOf(player) + randInt(-6, 6), CFG.ADULT_AGE, 80)
+  const B = makePerson({
+    name, born: day - (age * 365 + randInt(0, 364)), genes: randomGenes(), traits: randomTraits(),
+    gender: chance(0.55) ? (player.gender === 'F' ? 'M' : 'F') : player.gender, gen: 1, status: 'npc',
+  })
+  const r = makeRel(player, B)
+  r.bond = randInt(2, 6)
+  r.short = randInt(2, 6)
+  stats.met++
+  say(`🌱 ${B.name}을(를) 처음 만났다 (${age}세)`)
+  note(player, 'met', `${B.name}와(과) 처음 만남`)
+  note(B, 'met', `${player.name}와(과) 처음 만남 (${age}세)`)
+  fireHook('meet', r)
+}
+
+function partWays(r) {
+  const B = other(r)
+  r.prevStage = r.stage
+  r.stage = 'gone'
+  B.status = 'departed'
+  B.lastSeenAge = ageOf(B)
+  if (focusId === B.id) focusId = null
+  stats.parted++
+  say(`🍃 ${B.name}와(과)는 어느새 연락이 뜸해졌다 (직전: ${STAGE_KO[r.prevStage]})`)
+  note(player, 'parted', `${B.name}와(과) 멀어짐`)
+  note(B, 'parted', `${player.name}와(과) 멀어져 소식이 끊김`)
+  fireHook('parted', r)
+}
+
+function socialStep() {
+  for (const r of activeRels()) {
+    const B = other(r)
+    if (B.id === focusId) continue   // 함께 시간을 보내는 사람은 떠나지 않는다
+    const rule = SOCIAL.drift.find((d) => d.stage === r.stage)
+    if (!rule || day - (r.since ?? 0) < (rule.minDays ?? 0) || !matches(rule.when, relCtx(r), NAMED)) continue
+    if (chance(perTurn(rule.chancePer30d))) partWays(r)
+  }
+  const n = activeRels().length
+  if (n >= SOCIAL.maxActive || !SOCIAL.meetPer30d) return
+  const social = 0.6 + 0.8 * ((player.traits.사교성 + 10) / 20)   // 사교적일수록 자주 만난다
+  const lonely = n <= 2 ? 1.8 : 1                                   // 곁에 사람이 적으면 더 자주
+  if (chance(perTurn(clamp(SOCIAL.meetPer30d * social * lonely, 0, 1)))) meetSomeone()
+}
+
 // ===================== 한 턴 =====================
 function turn() {
   day += DT
-  for (const r of rels) updateRel(r)
+  for (const r of [...rels]) updateRel(r)
+  socialStep()
   questStep()
   pregnancyStep()
   childStep()
@@ -705,6 +754,13 @@ const mixHex = (a, b, t) => {
 }
 const childrenOf = (p) => [...people.values()].filter((c) => c.parents.includes(p.id) && c.parents[0] === p.id || (c.parents.includes(p.id) && p.id === player.id)).sort((a, b) => a.born - b.born)
 
+// 사람마다 고정된 생김새 번호 (난수를 쓰지 않아서 시드 진행에 영향이 없다): 머리 모양, 옷 색, 옷깃
+function styleOf(p) {
+  let h = (Math.imul(p.id, 2654435761) ^ (p.born | 0)) >>> 0
+  h = Math.imul(h ^ (h >>> 13), 0x5bd1e995) >>> 0
+  h = (h ^ (h >>> 15)) >>> 0
+  return { hairStyle: h % 4, cloth: (h >>> 4) % 8, collar: (h >>> 9) % 4 }
+}
 function avatarOf(p) {
   const age = p.diedAge ?? p.lastSeenAge ?? ageOf(p)
   let hair = HAIR_HEX[dominant(p.genes.hair, HAIR)]
@@ -713,6 +769,7 @@ function avatarOf(p) {
   return {
     hair, eye: EYE_HEX[dominant(p.genes.eye, EYE)], skin: mixHex('#F7DFCB', '#8C5A3A', p.genes.skin),
     gender: p.gender, life: age < 3 ? 'baby' : age < CFG.ADULT_AGE ? 'child' : age >= 60 ? 'elder' : 'adult',
+    grey: age >= 55, ...styleOf(p),
   }
 }
 function personView(p) {
@@ -726,13 +783,16 @@ function personView(p) {
   }
 }
 const moodOf = (s) => (s >= 12 ? '들떠 있음' : s >= 4 ? '좋음' : s > -4 ? '평온' : s > -12 ? '서먹함' : '냉랭함')
+const VIEW_ORDER = ['spouse', 'lover', 'friend', 'acquaintance', 'stranger', 'estranged', 'deceased']
 function relationsView() {
-  return rels.map((r) => {
+  // 멀어진 사람은 목록에서 빠지고, 세상을 떠난 사람은 연인·배우자였을 때만 남긴다
+  const shown = rels.filter((r) => r.stage !== 'gone' && (r.stage !== 'deceased' || r.prevStage === 'spouse' || r.prevStage === 'lover'))
+  return shown.sort((x, y) => VIEW_ORDER.indexOf(x.stage) - VIEW_ORDER.indexOf(y.stage) || (x.since ?? 0) - (y.since ?? 0)).map((r) => {
     const B = other(r)
     return {
       id: B.id, name: B.name, stage: r.stage, stageKo: STAGE_KO[r.stage], romance: r.romance,
       bond: Math.round(r.bond), short: Math.round(r.short), peak: Math.round(r.peak), mood: moodOf(r.short),
-      resent: Math.round(r.resent?.[B.id] ?? 0), focus: focusId === B.id, person: personView(B),
+      resent: Math.round(r.resent?.[B.id] ?? 0), focus: focusId === B.id, person: personView(B), isNew: day - (r.since ?? 0) < 120,
     }
   })
 }
@@ -748,6 +808,7 @@ function pendingView() {
   const ctx = relCtx(q.r)
   return {
     eventId: q.ev.id, hook: q.ev.hook ?? 'contact', partnerId: q.r ? other(q.r).id : null, partnerName: q.r ? other(q.r).name : null,
+    title: q.r ? fixJosa(`${other(q.r).name}와(과)`) : '지금',
     text: renderText(pickText(q.ev.text, ctx, NAMED), q.r, q.extra),
     choices: q.avail.map((c) => ({ id: c.id, text: renderText(pickText(c.text, ctx, NAMED), q.r, q.extra) })),
     count: pendingQueue.length,
@@ -786,7 +847,7 @@ function setMode(m) {
 }
 function setFocus(id) {
   if (id == null) { focusId = null; return }
-  if (!rels.some((r) => other(r).id === id)) throw new Error('관계가 없는 사람입니다')
+  if (!activeRels().some((r) => other(r).id === id)) throw new Error('관계가 없는 사람입니다')
   focusId = focusId === id ? null : id
 }
 const personLog = (id) => (people.get(id)?.log ?? []).map((l) => ({ ...l }))
@@ -808,7 +869,7 @@ function importState(s) {
   setMode(s.mode)
   people.clear(); for (const p of s.people) people.set(p.id, p)
   player = people.get(s.playerId)
-  rels.length = 0; rels.push(...s.rels)
+  rels.length = 0; rels.push(...s.rels.map((r) => ({ since: 0, ...r })))
   pregnancy = s.pregnancy ? { ...s.pregnancy, bearer: people.get(s.pregnancy.bearer), other: people.get(s.pregnancy.other) } : null
   Object.keys(stats).forEach((k) => delete stats[k]); Object.assign(stats, s.stats)
   Object.assign(evStats, s.evStats)
