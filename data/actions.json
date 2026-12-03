@@ -8,7 +8,9 @@
     "special": "글만 데이터에 있고 동작은 엔진이 하는 행동. questStart = 영생의 길 찾기 시작, convertStart = 배우자 영생 전환 의식 시작.",
     "self": "나 자신에게 하는 행동.",
     "parenting": "양육 대상 아이에게 하는 행동. traits = 성격 축 변화(-3~3), 한 축마다 60% 확률로 적용. minAge = 이 나이부터 가능.",
-    "text": "직접 채워 넣는 글 자리. {name} = 상대, {me} = 주인공, {child} = 아이."
+    "text": "직접 채워 넣는 글 자리. {name} = 상대, {me} = 주인공, {child} = 아이.",
+    "cost": "드는 돈(economy.json 단위). 돈이 모자라면 할 수 없다.",
+    "boost": "{ item, add }: 상점 물건을 가지고 있으면 확률에 add를 더하고 그 물건을 쓴다 (예: 반지와 청혼)."
   },
   "perTurn": {
     "fast": 3,
@@ -80,7 +82,8 @@
             "short": -2
           }
         ]
-      }
+      },
+      "cost": 3
     },
     {
       "id": "confess",
@@ -173,6 +176,10 @@
             "short": -6
           }
         ]
+      },
+      "boost": {
+        "item": "ring",
+        "add": 0.3
       }
     },
     {

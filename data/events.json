@@ -7,15 +7,16 @@
     "axes / rule": "궁합 계산에 쓰는 성격 축과 방식. similar = 비슷할수록 좋음 / higher = 높을수록 좋음 / min = 둘 중 낮은 쪽이 낮으면 나쁜 일이 커짐.",
     "minStage": "이 관계 단계 이상에서만 발생 (stranger < acquaintance < friend < lover < spouse).",
     "weight": "뽑힐 가중치. 생략하면 1.",
-    "when": "발생 조건. 객체 { bond: { gte: 48 } } / 이름 붙인 조건 \"troubled\" / 배열 [\"troubled\", { ... }] (모두 만족). 조건 키: short, bond, peak, mood, romance, noPartner, npc(상대 주요 인물 id), kids(함께 사는 미성년 자녀 수), married, age(주인공 나이), immortal(주인공이 영생인가), 그리고 \"flag:이름\": true|false. 연산자: gte, gt, lte, lt, eq.",
+    "when": "발생 조건. 객체 { bond: { gte: 48 } } / 이름 붙인 조건 \"troubled\" / 배열 [\"troubled\", { ... }] (모두 만족). 조건 키: short, bond, peak, mood, romance, noPartner, npc(상대 주요 인물 id), kids(함께 사는 미성년 자녀 수), married, age(주인공 나이), immortal(주인공이 영생인가), money(돈), employed(일하는 중), job(직업 id), perf(직장 평판), 그리고 \"flag:이름\": true|false. 연산자: gte, gt, lte, lt, eq.",
     "conditions": "자주 쓰는 조건에 이름을 붙여 두는 곳. 한 번 정의하고 when에서 이름으로 부른다. 조건 안에서 다른 이름은 쓸 수 없다.",
     "text": "화면에 보여줄 글. 문자열 하나이거나, 변형 목록 [{ when, text }, ..., { text }]. 위에서부터 처음 맞는 글을 쓰고, 마지막 항목은 when 없는 기본 글이어야 한다. 지금 글은 AI가 쓴 초안이라 마음대로 고쳐도 된다. 자리표시자: {name}=상대 이름, {me}=주인공 이름, {child}=태어나거나 독립한 아이, {twin}=쌍둥이의 다른 아이. 조사는 이(가), 와(과), 은(는), 을(를), (으)로로 쓰면 자동으로 맞춰진다.",
-    "effects": "이벤트가 일어나면 적용되는 결과 목록. short(최근 분위기 ±), bond(장기 유대 ±), setFlag/clearFlag(관계 표식. secret을 세우면 그 인물의 비밀이 인물 카드에 보인다), next/afterDays(이어지는 이벤트), stage(관계 단계 변경), contact(만남 횟수), resent(앙금 ±).",
+    "effects": "money(주인공의 돈 ±), perf(직장 평판 ±), 이벤트가 일어나면 적용되는 결과 목록. short(최근 분위기 ±), bond(장기 유대 ±), setFlag/clearFlag(관계 표식. secret을 세우면 그 인물의 비밀이 인물 카드에 보인다), next/afterDays(이어지는 이벤트), stage(관계 단계 변경), contact(만남 횟수), resent(앙금 ±).",
     "choices": "선택지 목록. 선택지마다 id, text, when(고를 수 있는 조건), weight와 weightBy(시뮬레이션 봇이 성격에 따라 고를 가중치. 실제 게임에서는 플레이어가 고른다), effects.",
     "chainOnly": "true면 무작위로 뽑히지 않고, 다른 효과의 next로 연결될 때만 나온다.",
     "npc": "주요 인물 전용 이벤트. npcs.json의 id를 쓰면 그 사람에게만 나온다. 전용 이벤트의 선택지는 한 턴에 몇 번이든 플레이어에게 묻는다.",
     "once": "true면 관계마다 한 번만 나온다 (첫 장면, 비밀, 고백 같은 이야기 장면).",
-    "ask": "true면 일상 이벤트라도 항상 플레이어에게 묻는다. 기본은 한 턴에 일상 이벤트 선택 1번만 묻고 나머지는 주인공 성격대로 자동으로 고른다."
+    "ask": "true면 일상 이벤트라도 항상 플레이어에게 묻는다. 기본은 한 턴에 일상 이벤트 선택 1번만 묻고 나머지는 주인공 성격대로 자동으로 고른다.",
+    "work": "hook work: 일터 사건. 일터 주인(주요 인물)이 있으면 {name}이 그 사람이고, 그 사람 전용(npc) 사건이 먼저 나온다. {job}=일터 이름. hook life: 상대 없는 생활·돈 사건. hook broke: 통장이 마이너스가 된 순간."
   },
   "conditions": {
     "troubled": {
@@ -968,65 +969,6 @@
             },
             {
               "clearFlag": "promised"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "borrow_money",
-      "base": -2,
-      "axes": [
-        "계획성"
-      ],
-      "rule": "similar",
-      "minStage": "friend",
-      "weight": 0.4,
-      "text": "{name}이(가) 쭈뼛거리며 돈을 좀 빌려줄 수 있냐고 물었다. 처음 있는 일이다.",
-      "choices": [
-        {
-          "id": "lend",
-          "text": "이유도 묻지 않고 빌려줬다. 한 달 뒤 봉투에 쪽지와 함께 돌아왔다.",
-          "weightBy": [
-            {
-              "axis": "다정함",
-              "per": 0.7
-            }
-          ],
-          "effects": [
-            {
-              "short": 2
-            }
-          ]
-        },
-        {
-          "id": "refuse",
-          "text": "\"미안, 나도 지금은 어려워.\" 솔직하게 말했다. {name}은(는) 괜찮다고 했다.",
-          "weightBy": [
-            {
-              "axis": "계획성",
-              "per": 0.6
-            }
-          ],
-          "effects": [
-            {
-              "short": -2
-            }
-          ]
-        },
-        {
-          "id": "lecture",
-          "text": "돈 관리 좀 하라고 잔소리부터 했다. {name}의 얼굴이 굳었다.",
-          "weight": 0.4,
-          "weightBy": [
-            {
-              "axis": "다정함",
-              "per": -0.6
-            }
-          ],
-          "effects": [
-            {
-              "short": -7
             }
           ]
         }
@@ -2047,6 +1989,9 @@
           "effects": [
             {
               "short": 6
+            },
+            {
+              "money": -60
             }
           ]
         },
@@ -2066,6 +2011,9 @@
           "effects": [
             {
               "bond": 2
+            },
+            {
+              "money": -10
             }
           ]
         },
@@ -2088,6 +2036,9 @@
             },
             {
               "bond": 1
+            },
+            {
+              "money": -2
             }
           ]
         }
@@ -7199,6 +7150,1509 @@
             },
             {
               "bond": -2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "treat_meal",
+      "base": 3,
+      "axes": [
+        "사교성"
+      ],
+      "rule": "similar",
+      "minStage": "acquaintance",
+      "weight": 0.6,
+      "text": "{name}와(과) 저녁을 먹었다. 계산대 앞에서 둘 다 지갑을 꺼냈다.",
+      "choices": [
+        {
+          "id": "my_treat",
+          "text": "\"오늘은 내가 살게.\" {name}이(가) 다음엔 자기가 사겠다며 웃었다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "short": 3
+            },
+            {
+              "money": -4
+            }
+          ]
+        },
+        {
+          "id": "dutch",
+          "text": "깔끔하게 반반 냈다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.5
+            }
+          ],
+          "effects": [
+            {
+              "short": 1
+            },
+            {
+              "money": -2
+            }
+          ]
+        },
+        {
+          "id": "they_pay",
+          "text": "{name}이(가) 먼저 카드를 내밀었다. 다음엔 꼭 내가 사기로 했다.",
+          "effects": [
+            {
+              "short": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "borrow_money",
+      "base": -2,
+      "axes": [
+        "계획성"
+      ],
+      "rule": "similar",
+      "minStage": "friend",
+      "weight": 0.4,
+      "when": {
+        "flag:lent": false
+      },
+      "text": "{name}이(가) 쭈뼛거리며 돈을 좀 빌려줄 수 있냐고 물었다. 처음 있는 일이다.",
+      "choices": [
+        {
+          "id": "lend",
+          "text": "이유도 묻지 않고 빌려줬다.",
+          "when": {
+            "money": {
+              "gte": 30
+            }
+          },
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.7
+            }
+          ],
+          "effects": [
+            {
+              "short": 5
+            },
+            {
+              "money": -30
+            },
+            {
+              "setFlag": "lent"
+            },
+            {
+              "next": "loan_repaid",
+              "afterDays": 60
+            }
+          ]
+        },
+        {
+          "id": "refuse",
+          "text": "\"미안, 나도 지금은 어려워.\" 솔직하게 말했다. {name}은(는) 괜찮다고 했다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "short": -2
+            }
+          ]
+        },
+        {
+          "id": "lecture",
+          "text": "돈 관리 좀 하라고 잔소리부터 했다. {name}의 얼굴이 굳었다.",
+          "weight": 0.4,
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": -0.6
+            }
+          ],
+          "effects": [
+            {
+              "short": -7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "loan_repaid",
+      "chainOnly": true,
+      "when": {
+        "flag:lent": true
+      },
+      "text": [
+        {
+          "when": {
+            "bond": {
+              "gte": 40
+            }
+          },
+          "text": "{name}이(가) 봉투를 내밀었다. 빌린 돈에 쪽지 한 장. '그때 정말 고마웠어. 이자는 밥으로 갚을게.'"
+        },
+        {
+          "text": "{name}이(가) 빌려 간 돈을 돌려줬다. 조금 늦었지만, 다 갚았다."
+        }
+      ],
+      "effects": [
+        {
+          "money": 30
+        },
+        {
+          "short": 3
+        },
+        {
+          "clearFlag": "lent"
+        }
+      ]
+    },
+    {
+      "id": "birthday",
+      "base": 4,
+      "axes": [
+        "다정함"
+      ],
+      "rule": "higher",
+      "minStage": "friend",
+      "weight": 0.4,
+      "text": "오늘은 {name}의 생일이다.",
+      "choices": [
+        {
+          "id": "gift_big",
+          "text": "큰맘 먹고 좋은 선물을 준비했다. {name}이(가) 포장지를 뜯다 말고 나를 봤다.",
+          "when": {
+            "money": {
+              "gte": 15
+            }
+          },
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.7
+            }
+          ],
+          "effects": [
+            {
+              "short": 5
+            },
+            {
+              "money": -15
+            }
+          ]
+        },
+        {
+          "id": "cake",
+          "text": "작은 케이크에 초를 꽂아 들고 갔다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.4
+            }
+          ],
+          "effects": [
+            {
+              "short": 3
+            },
+            {
+              "money": -3
+            }
+          ]
+        },
+        {
+          "id": "message",
+          "text": "축하 메시지만 보냈다.",
+          "weightBy": [
+            {
+              "axis": "친밀욕구",
+              "per": -0.4
+            }
+          ],
+          "effects": [
+            {
+              "short": -1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w_praise",
+      "hook": "work",
+      "text": "{job}에 온 손님이 나를 콕 집어 칭찬하고 갔다. \"여기 이 분 덕분에 기분 좋게 가요.\"",
+      "effects": [
+        {
+          "perf": 1
+        }
+      ],
+      "choices": [
+        {
+          "id": "humble",
+          "text": "괜히 쑥스러워서 고개만 꾸벅 숙였다.",
+          "weightBy": [
+            {
+              "axis": "사교성",
+              "per": -0.4
+            }
+          ],
+          "effects": [
+            {
+              "perf": 1
+            }
+          ]
+        },
+        {
+          "id": "brag",
+          "text": "퇴근하고 집에 와서 세 번쯤 다시 떠올렸다.",
+          "effects": [
+            {
+              "perf": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w_mistake",
+      "hook": "work",
+      "text": "{job}에서 큰 실수를 했다. 주문을 통째로 잘못 넣었다.",
+      "choices": [
+        {
+          "id": "own_it",
+          "text": "바로 털어놓고 사과했다. 수습하느라 밤늦게까지 남았다.",
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "perf": 1
+            }
+          ]
+        },
+        {
+          "id": "hide",
+          "text": "아무도 모르게 넘어가길 바랐다. 다음 날 결국 들통났다.",
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": -0.6
+            }
+          ],
+          "effects": [
+            {
+              "perf": -3
+            }
+          ]
+        },
+        {
+          "id": "pay",
+          "text": "내 돈으로 메꿨다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.4
+            }
+          ],
+          "effects": [
+            {
+              "money": -15
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w_overtime",
+      "hook": "work",
+      "text": "마감 직전, {job}에 일이 몰렸다. 오늘 좀 늦게까지 남아 줄 수 있냐는 부탁을 받았다.",
+      "choices": [
+        {
+          "id": "stay",
+          "text": "남았다. 자정 넘어 퇴근하는 길, 수당이 꽤 쏠쏠했다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "perf": 1
+            },
+            {
+              "money": 12
+            }
+          ]
+        },
+        {
+          "id": "refuse",
+          "text": "\"오늘은 약속이 있어서요.\" 정중히 거절했다.",
+          "weightBy": [
+            {
+              "axis": "친밀욕구",
+              "per": 0.5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w_rude",
+      "hook": "work",
+      "text": "{job}에 진상 손님이 왔다. 삼십 분째 같은 말을 반복하며 소리를 지른다.",
+      "choices": [
+        {
+          "id": "endure",
+          "text": "웃는 얼굴로 끝까지 응대했다. 손님이 가고 나서 창고에서 잠깐 울었다.",
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "perf": 2
+            }
+          ]
+        },
+        {
+          "id": "stand_up",
+          "text": "\"그렇게 말씀하시면 응대하기 어렵습니다.\" 단호하게 말했다.",
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": -0.2
+            },
+            {
+              "axis": "사교성",
+              "per": 0.3
+            }
+          ],
+          "effects": [
+            {
+              "perf": 0
+            }
+          ]
+        },
+        {
+          "id": "snap",
+          "text": "결국 나도 언성을 높였다. 뒷일이 걱정됐다.",
+          "weight": 0.4,
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": -0.7
+            }
+          ],
+          "effects": [
+            {
+              "perf": -3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w_bonus",
+      "hook": "work",
+      "weight": 0.8,
+      "when": {
+        "perf": {
+          "gte": 4
+        }
+      },
+      "text": "월말, {job}에서 봉투를 하나 건넸다. 이번 달 열심히 해 줘서 고맙다는 보너스였다.",
+      "effects": [
+        {
+          "money": 25
+        }
+      ]
+    },
+    {
+      "id": "w_burnout",
+      "hook": "work",
+      "text": "몇 주째 쉬지 못했다. 아침에 눈을 떴는데 몸이 일어나지지 않는다.",
+      "choices": [
+        {
+          "id": "rest",
+          "text": "하루 쉬겠다고 연락했다. 하루 종일 잤다. 살 것 같았다.",
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": 0.4
+            }
+          ],
+          "effects": [
+            {
+              "money": -5
+            }
+          ]
+        },
+        {
+          "id": "push",
+          "text": "억지로 출근했다. 하루가 어떻게 갔는지 모르겠다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.5
+            }
+          ],
+          "effects": [
+            {
+              "perf": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w_idea",
+      "hook": "work",
+      "text": "{job} 일을 하다가 좋은 아이디어가 떠올랐다. 이렇게 바꾸면 훨씬 나을 것 같은데.",
+      "choices": [
+        {
+          "id": "propose",
+          "text": "용기 내서 제안했다. 다음 주부터 그대로 하기로 했다.",
+          "weightBy": [
+            {
+              "axis": "호기심",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "perf": 3
+            }
+          ]
+        },
+        {
+          "id": "keep",
+          "text": "괜히 나섰다가 일만 늘 것 같아 말하지 않았다.",
+          "weightBy": [
+            {
+              "axis": "사교성",
+              "per": -0.5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w_lunch",
+      "hook": "work",
+      "text": "{job} 동료들이 점심 내기 사다리를 탔다. 하필 내가 걸렸다.",
+      "choices": [
+        {
+          "id": "treat",
+          "text": "\"오늘은 내가 쏜다!\" 지갑이 가벼워졌지만 분위기는 최고였다.",
+          "weightBy": [
+            {
+              "axis": "사교성",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "money": -6
+            },
+            {
+              "perf": 1
+            }
+          ]
+        },
+        {
+          "id": "cheap",
+          "text": "김밥으로 합의를 봤다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.5
+            }
+          ],
+          "effects": [
+            {
+              "money": -2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w_haram",
+      "hook": "work",
+      "npc": "haram",
+      "once": true,
+      "text": "가게 문을 닫고 {name}이(가) 노트 한 권을 내밀었다. 할머니의 레시피 노트. \"…너라면 읽어도 돼. 내일부터 이거 같이 만들어 보자.\"",
+      "choices": [
+        {
+          "id": "yes",
+          "text": "그날부터 매일 한 장씩 같이 따라 만들었다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "perf": 2
+            },
+            {
+              "short": 5
+            },
+            {
+              "bond": 2
+            }
+          ]
+        },
+        {
+          "id": "honored",
+          "text": "노트를 받는 손이 떨렸다. \"망치면 어떡해.\" \"망쳐도 돼. 그게 빵이야.\"",
+          "effects": [
+            {
+              "perf": 1
+            },
+            {
+              "short": 4
+            },
+            {
+              "bond": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w_aiko",
+      "hook": "work",
+      "npc": "aiko",
+      "once": true,
+      "text": "마감 후 {name}이(가) 장부를 펼쳐 보였다. \"이번 달 처음으로 흑자예요. …당신이 온 다음부터.\"",
+      "choices": [
+        {
+          "id": "celebrate",
+          "text": "남은 케이크에 초를 꽂고 둘이서 축하했다.",
+          "weightBy": [
+            {
+              "axis": "사교성",
+              "per": 0.5
+            }
+          ],
+          "effects": [
+            {
+              "perf": 2
+            },
+            {
+              "short": 5
+            },
+            {
+              "bond": 2
+            }
+          ]
+        },
+        {
+          "id": "modest",
+          "text": "\"아이코 씨가 잘한 거예요.\" {name}이(가) 고개를 저었다. \"우리가요.\"",
+          "effects": [
+            {
+              "perf": 1
+            },
+            {
+              "short": 4
+            },
+            {
+              "bond": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w_isol",
+      "hook": "work",
+      "npc": "isol",
+      "once": true,
+      "text": "{name}이(가) 도서관 지하 서고 열쇠를 건넸다. \"아무한테도 안 준 건데. 거기 정리, 맡아 줄래요?\"",
+      "choices": [
+        {
+          "id": "take",
+          "text": "열쇠를 받았다. 서고 깊은 곳에서 오래된 가죽 일기를 발견했다.",
+          "weightBy": [
+            {
+              "axis": "호기심",
+              "per": 0.7
+            }
+          ],
+          "effects": [
+            {
+              "perf": 2
+            },
+            {
+              "short": 4
+            },
+            {
+              "bond": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w_omar",
+      "hook": "work",
+      "npc": "omar",
+      "once": true,
+      "text": "폭설이 내렸다. {name}와(과) 둘이서 마을 끝 외딴집까지 소포를 날랐다. 할머니가 기다리던 손자의 선물이었다.",
+      "choices": [
+        {
+          "id": "worth_it",
+          "text": "얼어붙은 손으로 초인종을 눌렀다. 할머니의 얼굴을 보니 다 괜찮아졌다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "perf": 2
+            },
+            {
+              "short": 5
+            },
+            {
+              "bond": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w_mira",
+      "hook": "work",
+      "npc": "mira",
+      "once": true,
+      "text": "{name}이(가) 큰 주문서를 흔들었다. \"마을 역사상 최대 규모 결혼식! 부케 오십 개, 아치 하나, 꽃잎 열 바구니!\"",
+      "choices": [
+        {
+          "id": "all_night",
+          "text": "밤을 새워 꽃을 엮었다. 새벽에 {name}이(가) 내 어깨에 기대 잠들었다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.5
+            }
+          ],
+          "effects": [
+            {
+              "perf": 2
+            },
+            {
+              "money": 20
+            },
+            {
+              "short": 4
+            },
+            {
+              "bond": 1
+            }
+          ]
+        },
+        {
+          "id": "pace",
+          "text": "\"일단 잠은 자면서 하자.\" 이틀에 나눠 끝냈다.",
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": 0.5
+            }
+          ],
+          "effects": [
+            {
+              "perf": 1
+            },
+            {
+              "money": 15
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w_theo",
+      "hook": "work",
+      "npc": "theo",
+      "once": true,
+      "text": "{name}이(가) 처음으로 큰 의뢰를 내게 맡겼다. 마을 회관의 긴 벤치 열 개. \"네 이름 새겨도 돼.\"",
+      "choices": [
+        {
+          "id": "carve",
+          "text": "벤치 다리 안쪽에 작게 이름을 새겼다. 지금도 거기 있다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "perf": 3
+            },
+            {
+              "money": 15
+            },
+            {
+              "short": 4
+            },
+            {
+              "bond": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w_hakim",
+      "hook": "work",
+      "npc": "hakim",
+      "once": true,
+      "text": "새벽 두 시, 응급 환자가 실려 왔다. {name}이(가) 나를 봤다. \"손 좀 빌려줘요. 지금.\"",
+      "choices": [
+        {
+          "id": "help",
+          "text": "떨리는 손으로 지혈을 도왔다. 환자는 살았다. {name}이(가) 내 등을 두드렸다.",
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "perf": 3
+            },
+            {
+              "short": 5
+            },
+            {
+              "bond": 2
+            }
+          ]
+        },
+        {
+          "id": "freeze",
+          "text": "몸이 얼어붙었다. {name}이(가) 혼자 해냈다. 다음엔 꼭 돕겠다고 다짐했다.",
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": -0.6
+            }
+          ],
+          "effects": [
+            {
+              "perf": -1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w_lucian",
+      "hook": "work",
+      "npc": "lucian",
+      "once": true,
+      "text": "{name}이(가) 사건 파일을 던져 줬다. \"이 사건, 초안은 당신이 씁니다. 틀리면 다시. 맞으면… 고양이 간식 삽니다.\"",
+      "choices": [
+        {
+          "id": "nail_it",
+          "text": "사흘 밤을 새웠다. {name}이(가) 다 읽고 고양이 간식을 두 봉지 샀다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.7
+            }
+          ],
+          "effects": [
+            {
+              "perf": 3
+            },
+            {
+              "short": 4
+            },
+            {
+              "bond": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w_sophia",
+      "hook": "work",
+      "npc": "sophia",
+      "once": true,
+      "text": "다리 다친 사슴이 동물병원에 실려 왔다. {name}이(가) 소매를 걷었다. \"밤새야겠다. 같이 해 줄래요?\"",
+      "choices": [
+        {
+          "id": "stay",
+          "text": "새벽까지 사슴 곁을 지켰다. 아침에 사슴이 일어섰다. {name}이(가) 울면서 웃었다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.7
+            }
+          ],
+          "effects": [
+            {
+              "perf": 2
+            },
+            {
+              "short": 5
+            },
+            {
+              "bond": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w_jin",
+      "hook": "work",
+      "npc": "jin",
+      "once": true,
+      "text": "TV 방송국에서 칼국수 집을 취재하러 왔다. {name}의 얼굴이 하얗게 질렸다.",
+      "choices": [
+        {
+          "id": "cover",
+          "text": "\"사장님은 오늘 안 계세요.\" 대신 카메라 앞에 섰다. {name}이(가) 주방에서 몰래 엄지를 들었다.",
+          "weightBy": [
+            {
+              "axis": "사교성",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "perf": 2
+            },
+            {
+              "short": 6
+            },
+            {
+              "bond": 2
+            }
+          ]
+        },
+        {
+          "id": "let_him",
+          "text": "\"괜찮아요, 국수 얘기만 하면 돼요.\" {name}이(가) 모자를 벗고 카메라 앞에 섰다.",
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": 0.5
+            }
+          ],
+          "effects": [
+            {
+              "perf": 1
+            },
+            {
+              "short": 4
+            },
+            {
+              "bond": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "l_wallet",
+      "hook": "life",
+      "text": "길에서 두툼한 지갑을 주웠다. 현금이 꽤 들어 있고, 신분증도 있다.",
+      "choices": [
+        {
+          "id": "return",
+          "text": "주인을 찾아 돌려줬다. 주인이 한사코 사례금을 쥐여 줬다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "money": 5
+            }
+          ]
+        },
+        {
+          "id": "police",
+          "text": "파출소에 맡겼다. 이름도 남기지 않았다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.4
+            }
+          ]
+        },
+        {
+          "id": "keep",
+          "text": "현금만 빼고 지갑은 우체통에 넣었다. 며칠 동안 마음이 무거웠다.",
+          "weight": 0.3,
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": -0.7
+            }
+          ],
+          "effects": [
+            {
+              "money": 30
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "l_rent",
+      "hook": "life",
+      "text": "집주인에게서 문자가 왔다. '다음 달부터 월세를 조금 올리게 됐습니다.'",
+      "choices": [
+        {
+          "id": "accept",
+          "text": "어쩔 수 없다. 그냥 받아들였다.",
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": 0.4
+            }
+          ],
+          "effects": [
+            {
+              "money": -30
+            }
+          ]
+        },
+        {
+          "id": "negotiate",
+          "text": "직접 찾아가 그동안 밀린 적 한 번 없다고 이야기했다. 반만 올리기로 했다.",
+          "weightBy": [
+            {
+              "axis": "사교성",
+              "per": 0.7
+            }
+          ],
+          "effects": [
+            {
+              "money": -12
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "l_boiler",
+      "hook": "life",
+      "text": "한겨울, 보일러가 멈췄다. 입김이 하얗게 나온다.",
+      "choices": [
+        {
+          "id": "repair",
+          "text": "수리 기사를 불렀다. 부품을 통째로 갈아야 한단다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.4
+            }
+          ],
+          "effects": [
+            {
+              "money": -25
+            }
+          ]
+        },
+        {
+          "id": "diy",
+          "text": "유튜브를 보며 직접 고쳤다. 세 시간 만에 따뜻한 물이 나왔다!",
+          "weightBy": [
+            {
+              "axis": "호기심",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "money": -3
+            }
+          ]
+        },
+        {
+          "id": "blanket",
+          "text": "이불 세 겹을 덮고 버텼다. 감기에 걸렸다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": -0.5
+            }
+          ],
+          "effects": [
+            {
+              "money": -8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "l_lottery",
+      "hook": "life",
+      "weight": 0.5,
+      "text": "편의점에서 거스름돈으로 복권 한 장을 샀다. 숫자 네 개가 맞았다!",
+      "effects": [
+        {
+          "money": 10
+        }
+      ]
+    },
+    {
+      "id": "l_invest",
+      "hook": "life",
+      "weight": 0.6,
+      "text": "옛 동창이 연락해 왔다. \"확실한 투자처가 있어. 너한테만 말하는 거야.\"",
+      "choices": [
+        {
+          "id": "decline",
+          "text": "\"나는 그런 거 잘 몰라.\" 웃으며 거절했다.",
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": 0.6
+            }
+          ]
+        },
+        {
+          "id": "small",
+          "text": "딱 조금만 넣어 봤다. 한 달 뒤 동창의 번호가 없는 번호가 됐다.",
+          "weightBy": [
+            {
+              "axis": "호기심",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "money": -40
+            }
+          ]
+        },
+        {
+          "id": "all_in",
+          "text": "\"이번이 기회야.\" 크게 넣었다. 기적처럼 두 배가 돼서 돌아왔다.",
+          "weight": 0.2,
+          "weightBy": [
+            {
+              "axis": "호기심",
+              "per": 0.4
+            },
+            {
+              "axis": "안정성",
+              "per": -0.5
+            }
+          ],
+          "effects": [
+            {
+              "money": 60
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "l_stall",
+      "hook": "life",
+      "text": "마을 축제 날, 노점 하나가 일손이 모자란다며 하루만 도와 달라고 했다.",
+      "choices": [
+        {
+          "id": "help",
+          "text": "하루 종일 어묵을 팔았다. 일당에 어묵 한 봉지까지 받았다.",
+          "weightBy": [
+            {
+              "axis": "사교성",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "money": 12
+            }
+          ]
+        },
+        {
+          "id": "enjoy",
+          "text": "\"오늘은 놀래요.\" 축제를 즐겼다. 솜사탕을 세 개 먹었다.",
+          "effects": [
+            {
+              "money": -3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "l_refund",
+      "hook": "life",
+      "weight": 0.6,
+      "text": "세무서에서 우편이 왔다. 낸 세금 일부를 돌려준단다.",
+      "effects": [
+        {
+          "money": 12
+        }
+      ]
+    },
+    {
+      "id": "l_secondhand",
+      "hook": "life",
+      "text": "창고를 정리하다 안 쓰는 물건이 한가득 나왔다.",
+      "choices": [
+        {
+          "id": "sell",
+          "text": "중고 장터에 하나씩 올렸다. 생각보다 잘 팔렸다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "money": 10
+            }
+          ]
+        },
+        {
+          "id": "give",
+          "text": "마을 나눔 상자에 전부 넣었다. 며칠 뒤 이웃집 아이가 내 옛날 자전거를 타고 있었다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "l_charity",
+      "hook": "life",
+      "text": "마을 회관에 홍수 피해 모금함이 놓였다.",
+      "choices": [
+        {
+          "id": "donate",
+          "text": "지갑을 털었다. 모금함에 넣는 순간 마음이 따뜻해졌다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.7
+            }
+          ],
+          "effects": [
+            {
+              "money": -10
+            }
+          ]
+        },
+        {
+          "id": "pass",
+          "text": "이번 달은 나도 빠듯하다. 미안한 마음으로 지나쳤다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "l_sick",
+      "hook": "life",
+      "weight": 0.7,
+      "text": "독감에 걸렸다. 사흘을 앓아누웠다.",
+      "effects": [
+        {
+          "money": -8
+        }
+      ]
+    },
+    {
+      "id": "l_phone",
+      "hook": "life",
+      "text": "휴대폰을 떨어뜨렸다. 화면이 거미줄처럼 깨졌다.",
+      "choices": [
+        {
+          "id": "new",
+          "text": "이참에 새것으로 바꿨다.",
+          "weightBy": [
+            {
+              "axis": "호기심",
+              "per": 0.5
+            }
+          ],
+          "effects": [
+            {
+              "money": -60
+            }
+          ]
+        },
+        {
+          "id": "screen",
+          "text": "액정만 갈았다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "money": -15
+            }
+          ]
+        },
+        {
+          "id": "tape",
+          "text": "투명 테이프를 붙이고 그냥 쓴다. 손가락이 가끔 베인다."
+        }
+      ]
+    },
+    {
+      "id": "l_sidegig",
+      "hook": "life",
+      "when": {
+        "age": {
+          "lt": 55
+        }
+      },
+      "text": "아는 사람이 주말 부업을 제안했다. 이삿짐 나르기, 하루 일당이 꽤 된다.",
+      "choices": [
+        {
+          "id": "do_it",
+          "text": "주말 내내 짐을 날랐다. 온몸이 쑤셨지만 통장이 든든해졌다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.5
+            }
+          ],
+          "effects": [
+            {
+              "money": 20
+            }
+          ]
+        },
+        {
+          "id": "rest",
+          "text": "주말은 쉬는 날이다. 정중히 거절했다.",
+          "weightBy": [
+            {
+              "axis": "친밀욕구",
+              "per": 0.3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "l_inherit",
+      "hook": "life",
+      "weight": 0.08,
+      "text": "먼 친척의 변호사라는 사람에게서 편지가 왔다. 얼굴도 기억나지 않는 할머니가 내게 작은 유산을 남기셨다.",
+      "effects": [
+        {
+          "money": 200
+        }
+      ]
+    },
+    {
+      "id": "l_school_trip",
+      "hook": "life",
+      "when": {
+        "kids": {
+          "gte": 1
+        }
+      },
+      "text": "아이가 가정통신문을 내밀었다. 다음 달 수학여행 비용 안내.",
+      "choices": [
+        {
+          "id": "pay",
+          "text": "보내 줬다. 돌아온 아이가 기념품으로 열쇠고리를 사 왔다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "money": -15
+            }
+          ]
+        },
+        {
+          "id": "pay_extra",
+          "text": "용돈까지 두둑이 쥐여 보냈다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.8
+            }
+          ],
+          "effects": [
+            {
+              "money": -25
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "l_kid_party",
+      "hook": "life",
+      "when": {
+        "kids": {
+          "gte": 1
+        }
+      },
+      "text": "아이 생일이다. 친구들을 다 불러서 파티를 하고 싶단다.",
+      "choices": [
+        {
+          "id": "party",
+          "text": "집을 풍선으로 채웠다. 아이 열두 명이 거실을 뛰어다녔다.",
+          "weightBy": [
+            {
+              "axis": "사교성",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "money": -12
+            }
+          ]
+        },
+        {
+          "id": "small",
+          "text": "가족끼리 케이크를 먹었다. 아이는 그래도 행복해 보였다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.5
+            }
+          ],
+          "effects": [
+            {
+              "money": -4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "l_raise_rent_home",
+      "hook": "life",
+      "when": {
+        "money": {
+          "gte": 50
+        }
+      },
+      "text": "오래 산 집 지붕에서 비가 샌다.",
+      "choices": [
+        {
+          "id": "fix",
+          "text": "지붕을 통째로 손봤다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "money": -40
+            }
+          ]
+        },
+        {
+          "id": "bucket",
+          "text": "양동이를 받쳐 놨다. 비 오는 밤마다 똑똑 소리가 난다.",
+          "effects": [
+            {
+              "money": -2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "b_broke",
+      "hook": "broke",
+      "text": "통장 잔고가 마이너스가 됐다. 카드 결제 문자가 올 때마다 심장이 내려앉는다.",
+      "choices": [
+        {
+          "id": "tighten",
+          "text": "가계부를 쓰기 시작했다. 커피부터 끊었다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.7
+            }
+          ],
+          "effects": [
+            {
+              "money": 5
+            }
+          ]
+        },
+        {
+          "id": "parents",
+          "text": "부모님께 전화했다. 아무것도 묻지 않고 돈을 보내 주셨다. 전화를 끊고 한참 앉아 있었다.",
+          "weightBy": [
+            {
+              "axis": "친밀욕구",
+              "per": 0.5
+            }
+          ],
+          "effects": [
+            {
+              "money": 50
+            }
+          ]
+        },
+        {
+          "id": "sell",
+          "text": "아끼던 물건을 중고로 팔았다.",
+          "effects": [
+            {
+              "money": 20
             }
           ]
         }

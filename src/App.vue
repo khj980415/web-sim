@@ -36,6 +36,8 @@
         <p v-if="playing && snap.pending" class="note">선택을 기다리는 중이에요. 고르면 다시 흘러가요.</p>
       </section>
 
+      <EconomyPanel v-if="snap.economy" :view="snap.economy" :busy="!!snap.pending" @act="doAct" @jobs="openPane('jobs')" @shop="openPane('shop')" />
+
       <ParentingPanel v-if="snap.parenting" :view="snap.parenting" :busy="!!snap.pending" @act="doAct" @pick="pickChild" @open="open" />
 
       <section class="block" aria-labelledby="h-tree">
@@ -102,7 +104,9 @@
       </details>
     </aside>
 
-    <PersonSheet v-if="sheetPerson" :person="sheetPerson" :log="sheetLog" :rel="sheetRel" :actions="sheetActions" :ap="snap.ap" :result="actResult" :busy="!!snap.pending" @act="doAct" @close="closeSheet" />
+    <ShopSheet v-if="pane === 'shop' && snap.economy" :view="snap.economy" :result="actResult" @buy="(id) => doAct('buy', null, id)" @close="closePane" />
+    <JobSheet v-if="pane === 'jobs' && snap.economy" :view="snap.economy" :result="actResult" @apply="(id) => doAct('apply', null, id)" @quit="doAct('quit')" @close="closePane" />
+    <PersonSheet v-if="sheetPerson" :person="sheetPerson" :log="sheetLog" :rel="sheetRel" :actions="sheetActions" :gifts="sheetRel ? sheetRel.gifts || [] : []" :ap="snap.ap" :result="actResult" :busy="!!snap.pending" @act="doAct" @close="closeSheet" />
   </div>
 </template>
 
@@ -112,6 +116,7 @@ import events from '../data/events.json'
 import milestones from '../data/milestones.json'
 import npcs from '../data/npcs.json'
 import actions from '../data/actions.json'
+import economy from '../data/economy.json'
 import { migrateLegacy, listSlots, loadSlot, saveSlot, deleteSlot, downloadState, readStateFile } from './saves.js'
 import ParentingPanel from './components/ParentingPanel.vue'
 import { createGame } from './engine/engine.js'
@@ -120,6 +125,9 @@ import PersonAvatar from './components/PersonAvatar.vue'
 import RelationItem from './components/RelationItem.vue'
 import TreeNode from './components/TreeNode.vue'
 import PersonSheet from './components/PersonSheet.vue'
+import EconomyPanel from './components/EconomyPanel.vue'
+import ShopSheet from './components/ShopSheet.vue'
+import JobSheet from './components/JobSheet.vue'
 
 // 사람 목록 묶음: 단계별로 나누고, 사람이 많은 묶음(지인, 새로 만난 사람)은 처음에 접어 둔다
 const GROUPS = [
@@ -134,10 +142,10 @@ const GROUPS = [
 
 export default {
   name: 'App',
-  components: { StartScreen, PersonAvatar, RelationItem, TreeNode, PersonSheet, ParentingPanel },
+  components: { StartScreen, PersonAvatar, RelationItem, TreeNode, PersonSheet, ParentingPanel, EconomyPanel, ShopSheet, JobSheet },
   data() {
     migrateLegacy()
-    return { phase: 'start', game: null, snap: null, feed: [], playing: false, timer: null, showMinor: false, feedLimit: 60, sheetId: null, slot: 1, slots: listSlots(), message: '', actResult: null }
+    return { phase: 'start', game: null, snap: null, feed: [], playing: false, timer: null, showMinor: false, feedLimit: 60, sheetId: null, slot: 1, slots: listSlots(), message: '', actResult: null, pane: null }
   },
   computed: {
     visibleFeed() { return this.showMinor ? this.feed : this.feed.filter((e) => !e.minor) },
@@ -174,7 +182,7 @@ export default {
   beforeUnmount() { this.stop() },
   methods: {
     downloadState,
-    make(opts) { return markRaw(createGame({ events, milestones, npcs, actions, interactive: true, ...opts })) },
+    make(opts) { return markRaw(createGame({ events, milestones, npcs, actions, economy, interactive: true, ...opts })) },
     attach(game, slot) { this.game = game; this.slot = slot; this.message = ''; this.phase = 'play'; this.refresh() },
     startNew({ slot, name, gender }) { this.attach(this.make({ seed: Math.floor(Math.random() * 1e9), playerName: name, playerGender: gender, mode: 'slow' }), slot); this.persist() },
     loadSave(n) {
@@ -225,9 +233,11 @@ export default {
     focus(id) { this.game.setFocus(id); this.refresh() },
     open(id) { this.sheetId = id; this.actResult = null },
     closeSheet() { this.sheetId = null; this.actResult = null },
-    doAct(id, targetId) {
+    openPane(p) { this.pane = p; this.actResult = null },
+    closePane() { this.pane = null; this.actResult = null },
+    doAct(id, targetId, arg) {
       try {
-        const r = this.game.act(id, targetId)
+        const r = this.game.act(id, targetId ?? this.snap.player.id, arg)
         this.actResult = r.text ? { success: r.success, text: r.text } : null
       } catch (e) { this.actResult = { success: false, text: e.message } }
       this.refresh()

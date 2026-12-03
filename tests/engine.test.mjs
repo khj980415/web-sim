@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createGame } from '../src/engine/engine.js'
 
 const load = (f) => JSON.parse(readFileSync(new URL(`../data/${f}`, import.meta.url), 'utf8'))
-const make = (o = {}) => createGame({ events: load('events.json'), milestones: load('milestones.json'), npcs: load('npcs.json'), actions: load('actions.json'), seed: 3, ...o })
+const make = (o = {}) => createGame({ events: load('events.json'), milestones: load('milestones.json'), npcs: load('npcs.json'), actions: load('actions.json'), economy: load('economy.json'), seed: 3, ...o })
 
 test('같은 시드는 같은 결과 (자동 모드)', () => {
   const run = () => { const g = make(); for (let i = 0; i < 300; i++) g.advance(); return JSON.stringify(g.snapshot()) }
@@ -242,4 +242,69 @@ test('질문 빈도: 일상 이벤트는 한 턴에 많아야 한 번만 묻는�
     }
     assert.ok(everyday <= 1, `한 턴에 일상 질문 ${everyday}번`)
   }
+})
+
+test('경제: 일자리에 붙으면 월급이 들어오고, 그만둘 수 있다', () => {
+  const g = make({ interactive: true, mode: 'fast', cfg: {} })
+  const e0 = g.snapshot().economy
+  assert.equal(e0.money, load('economy.json').startMoney)
+  assert.equal(e0.job, null)
+  let hired = false
+  for (let t = 0; t < 40 && !hired; t++) {
+    const j = g.snapshot().economy.jobs.find((x) => x.ok)
+    if (j && !g.snapshot().pending) hired = g.act('apply', null, j.id).success
+    play(g, 1)
+  }
+  assert.ok(hired, '언젠가는 붙어야 함')
+  settle(g)
+  const e1 = g.snapshot().economy
+  assert.ok(e1.job && e1.income >= e1.job.pay)
+  g.act('quit')
+  assert.equal(g.snapshot().economy.job, null)
+})
+
+test('경제: 사면 돈이 줄고, 선물은 주면 사라지며 취향에 따라 반응이 다르다', () => {
+  const g = make({ interactive: true })
+  const mira = g.snapshot().relations.find((r) => r.name === '미라')
+  const m0 = g.snapshot().economy.money
+  g.act('buy', null, 'freesia'); g.act('buy', null, 'fakeflowers')
+  assert.equal(g.snapshot().economy.money, m0 - 3 - 2)
+  assert.equal(g.snapshot().relations.find((r) => r.id === mira.id).gifts.length, 2)
+  const loved = g.act('give', mira.id, 'freesia'); settle(g)
+  const hated = g.act('give', mira.id, 'fakeflowers'); settle(g)
+  assert.equal(loved.success, true)
+  assert.equal(hated.success, false)
+  assert.equal(g.snapshot().economy.inventory.length, 0)
+  assert.throws(() => g.act('give', mira.id, 'freesia'), /가지고 있지 않은/)
+})
+
+test('경제: 돈이 모자라면 못 사고, 반지는 청혼에 쓰면 사라진다', () => {
+  const g = make({ interactive: true, cfg: {} })
+  assert.ok(!g.snapshot().economy.shop.find((x) => x.id === 'house').ok, '집은 처음엔 못 삼')
+  assert.throws(() => g.act('buy', null, 'house'), /모자라요/)
+  g.act('buy', null, 'ring')
+  assert.equal(g.snapshot().economy.inventory.find((x) => x.id === 'ring').count, 1)
+  // 연인이 생길 때까지 흘려 보고 청혼
+  for (let t = 0; t < 3000 && !g.over; t++) {
+    const s = g.snapshot()
+    const r = !s.pending && s.relations.find((x) => x.actions.some((a) => a.id === 'propose' && a.ok))
+    if (r) {
+      assert.match(r.actions.find((a) => a.id === 'propose').odds, /반지 사용/)
+      g.act('propose', r.id)
+      assert.ok(!g.snapshot().economy.inventory.some((x) => x.id === 'ring'), '쓰면 사라짐')
+      return
+    }
+    play(g, 1)
+  }
+  assert.fail('청혼할 기회가 와야 함')
+})
+
+test('경제: 자동 진행에서도 돈이 오가고 돈 이벤트가 일어난다', () => {
+  let moneyEvents = 0
+  const g = make({ seed: 5, onLog: (e) => { if (e.hook === 'life' || e.hook === 'work') moneyEvents++ } })
+  while (!g.over && g.day < 15 * 365) g.advance()
+  const e = g.snapshot().economy
+  assert.ok(e.job, '봇은 일을 구함')
+  assert.notEqual(e.money, load('economy.json').startMoney)
+  assert.ok(moneyEvents > 5)
 })

@@ -1,4 +1,4 @@
-import { matches, pickText, validateEvents, validateMilestones, validateNpcs, validateActions } from './game-data.js'
+import { matches, pickText, validateEvents, validateMilestones, validateNpcs, validateActions, validateEconomy } from './game-data.js'
 
 // engine.js — 생애 시뮬레이션 엔진 (관계 · 유전 · 가계도)
 // Node(CLI)와 브라우저(Vue/Phaser)에서 모두 쓰도록 파일 읽기, DOM, console에 의존하지 않는다.
@@ -213,6 +213,14 @@ const NPCS = opts.npcs ? validateNpcs(opts.npcs, { axes: AXES, stages: STAGES })
 const NPC_BY_ID = new Map((NPCS ?? []).map((n) => [n.id, n]))
 for (const e of EVENTS) if (e.npc && NPCS && !NPC_BY_ID.has(e.npc)) throw new Error(`events.json: ${e.id}의 npc "${e.npc}"는 npcs.json에 없는 인물입니다`)
 const ACT = opts.actions ? validateActions(opts.actions, { axes: AXES, stages: STAGES }) : { perTurn: { fast: 0, slow: 0 }, person: [], self: [], parenting: [] }
+const ECO = opts.economy ? validateEconomy(opts.economy, { axes: AXES }) : null   // 없으면 돈과 직업 없이 돌아간다
+const ITEM_BY_ID = new Map((ECO?.shop ?? []).map((it) => [it.id, it]))
+const JOB_BY_ID = new Map((ECO?.jobs ?? []).map((j) => [j.id, j]))
+if (ECO && NPCS) {
+  for (const j of ECO.jobs) if (j.npc && !NPC_BY_ID.has(j.npc)) throw new Error(`economy.json: 직업 ${j.id}의 npc "${j.npc}"는 npcs.json에 없는 인물입니다`)
+  for (const it of ECO.shop) for (const id of [...(it.loved ?? []), ...(it.hated ?? [])]) if (!NPC_BY_ID.has(id)) throw new Error(`economy.json: 물건 ${it.id}의 "${id}"는 npcs.json에 없는 인물입니다`)
+}
+for (const a of ACT.person) if (a.boost && ECO && !ITEM_BY_ID.has(a.boost.item)) throw new Error(`actions.json: ${a.id}.boost의 물건 "${a.boost.item}"이 economy.json 상점에 없습니다`)
 const DECISIONS = MS.decisions ?? {}
 const SLOTS = MS.immortality.slots
 const SOCIAL = MS.social ?? { maxActive: 3, meetPer30d: 0, names: [], drift: [] }   // social이 없으면 예전처럼 고정 인물만
@@ -285,7 +293,10 @@ const stats = { met: 0, parted: 0, converted: 0, innate: 0, pos: 0, neg: 0, estr
 
 // ---------- 이벤트 실행: 조건 컨텍스트, 시점 훅, 선택지와 결과 ----------
 function relCtx(r) {
-  const common = { noPartner: !partnerRel(), married: !!player.married, kids: residentMinors().length, age: ageOf(player), immortal: !!player.immortal }
+  const common = {
+    noPartner: !partnerRel(), married: !!player.married, kids: residentMinors().length, age: ageOf(player), immortal: !!player.immortal,
+    money: player.money ?? 0, employed: !!player.job, job: player.job?.id ?? null, perf: player.job?.perf ?? 0,
+  }
   return r
     ? { ...common, short: r.short, bond: r.bond, peak: r.peak, mood: r.short, romance: r.romance, flags: r.flags, resent: r.resent?.[other(r).id] ?? 0, npc: other(r).npcId ?? null }
     : { ...common, short: 0, bond: 0, peak: 0, mood: 0, romance: false, flags: {}, npc: null }
@@ -298,8 +309,10 @@ function pickWeighted(list, weightOf) {
 }
 const evStats = { chosen: 0 }
 function applyEffects(effects, r) {
-  if (!r) return
   for (const e of effects ?? []) {
+    if (e.money !== undefined && ECO) player.money = Math.round((player.money ?? 0) + e.money)
+    if (e.perf !== undefined && player.job) player.job.perf = clamp(player.job.perf + e.perf, -10, 30)
+    if (!r) continue
     if (e.short !== undefined) r.short = clamp(r.short + e.short, -100, 100)
     if (e.bond !== undefined) r.bond = clamp(r.bond + e.bond, 0, 100)
     if (e.setFlag) r.flags[e.setFlag] = true
@@ -317,8 +330,11 @@ function renderText(text, r, extra = {}) {
     .replace(/\{me\}/g, player.name)
     .replace(/\{child\}/g, extra.child?.name ?? '')
     .replace(/\{twin\}/g, extra.twin?.name ?? '')
+    .replace(/\{job\}/g, JOB_BY_ID.get(player.job?.id)?.place ?? '일터')
+    .replace(/\{item\}/g, extra.item ?? '')
   return fixJosa(t)
 }
+const moneySum = (effects) => (effects ?? []).reduce((a, e) => a + (e.money ?? 0), 0)
 const shortSum = (effects) => (effects ?? []).reduce((a, e) => a + (e.short ?? 0), 0)
 function logEvent(ev, r, picked, extra) {
   const ctx = relCtx(r)
@@ -327,11 +343,13 @@ function logEvent(ev, r, picked, extra) {
   const hook = ev.hook ?? 'contact'
   const total = (extra.delta ?? 0) + shortSum(ev.effects) + shortSum(picked?.effects)
   const txt = pickedText || body
+  const money = moneySum(ev.effects) + moneySum(picked?.effects)
+  const mtag = ECO && money ? ` (${money > 0 ? '+' : ''}${money}${ECO.unit})` : ''
   emit({
     kind: hook === 'contact' ? 'event' : 'moment', verboseOnly: true,
     line: fixJosa(`[${fmt()}] 🎭 ${ev.id}${picked ? ` → ${picked.id}` : ''}${r ? ` (${other(r).name})` : ''}${txt ? `: ${txt}` : ''}`),
     eventId: ev.id, hook, partnerId: r ? other(r).id : null, partnerName: r ? other(r).name : null,
-    text: body, choiceId: picked?.id ?? null, choiceText: pickedText,
+    text: picked ? body : body + mtag, choiceId: picked?.id ?? null, choiceText: picked ? pickedText + mtag : pickedText,
     tone: total > 1.5 ? 'good' : total < -1.5 ? 'bad' : 'calm',
     minor: hook === 'contact' && !picked && Math.abs(extra.delta ?? 0) < 6,
     notable: hook !== 'contact' || !!picked,
@@ -870,6 +888,7 @@ let player = makePerson({
   name: playerName, born: -(20 * 365 + randInt(0, 364)), genes: randomGenes(), traits: randomTraits(),
   gender: CFG.PLAYER_GENDER, gen: 1, status: 'player',
 })
+ensureEcon(player)
 const opposite = CFG.PLAYER_GENDER === 'F' ? 'M' : 'F'
 let candidates = []
 if (NPCS) {
@@ -982,6 +1001,7 @@ function turn() {
   arrivalStep()
   questStep()
   pregnancyStep()
+  economyStep()
   childStep()
   lifeStep()
   if (day % 365 < DT) compact()
@@ -1074,8 +1094,11 @@ function personActions(r) {
     if (a.special === 'convertStart') { if (!canConvert(B)) continue }
     else if (!matches(a.when, relCtx(r), NAMED)) continue
     const left = a.cooldownDays ? (r.cool?.[a.id] ?? -1e9) + a.cooldownDays - day : 0
-    const reason = noTimeReason() ?? (left > 0 ? `${Math.max(1, Math.ceil(left / 30))}개월 뒤에 다시 할 수 있어요` : null)
-    out.push({ id: a.id, label: a.label, ok: !reason, reason, odds: a.special ? null : oddsWord(chanceOf(a.chance, r)) })
+    const cost = ECO ? a.cost ?? 0 : 0
+    const reason = noTimeReason() ?? (left > 0 ? `${Math.max(1, Math.ceil(left / 30))}개월 뒤에 다시 할 수 있어요` : cost > 0 && cost > player.money ? `돈이 모자라요 (${won(cost)})` : null)
+    const boosted = ECO && a.boost && player.inv[a.boost.item] > 0
+    const odds = a.special ? null : oddsWord(clamp(chanceOf(a.chance, r) + (boosted ? a.boost.add : 0), 0, 1))
+    out.push({ id: a.id, label: a.label, ok: !reason, reason, odds: [odds, boosted ? `${ITEM_BY_ID.get(a.boost.item).label} 사용` : null, cost ? won(cost) : null].filter(Boolean).join(' · ') || null })
   }
   return out
 }
@@ -1107,10 +1130,12 @@ function parentingView() {
     }),
   }
 }
-function act(id, targetId) {
+const FREE_ACTS = new Set(['buy', 'quit'])   // 시간을 쓰지 않는 행동
+function act(id, targetId, arg) {
   if (ended) throw new Error('이야기가 끝났습니다')
   if (pendingQueue.length) throw new Error('먼저 기다리는 선택을 골라 주세요')
-  if (actionPoints <= 0) throw new Error('이번 턴에 쓸 수 있는 행동을 모두 썼습니다')
+  if (actionPoints <= 0 && !(ECO && FREE_ACTS.has(id))) throw new Error('이번 턴에 쓸 수 있는 행동을 모두 썼습니다')
+  if (ECO && ['work', 'apply', 'quit', 'buy', 'give'].includes(id)) return econAct(id, targetId, arg)
   const pa = ACT.parenting.find((a) => a.id === id)
   if (pa) {
     const c = residentMinors().find((k) => k.id === targetId)
@@ -1144,7 +1169,12 @@ function act(id, targetId) {
   r.cool ??= {}
   r.cool[id] = day
   if (a.special === 'convertStart') { startConvert(other(r)); return { success: true } }
-  const ok = chance(chanceOf(a.chance, r))
+  let add = 0
+  if (ECO) {
+    player.money -= a.cost ?? 0
+    if (a.boost && player.inv[a.boost.item] > 0) { player.inv[a.boost.item]--; add = a.boost.add }   // 반지 같은 물건은 쓰면 사라진다
+  }
+  const ok = chance(clamp(chanceOf(a.chance, r) + add, 0, 1))
   const res = ok ? a.success : a.fail
   let text = ''
   if (res?.text) {
@@ -1153,6 +1183,200 @@ function act(id, targetId) {
   }
   applyEffects(res?.effects, r)
   return { success: ok, text }
+}
+
+// ===================== 돈, 직업, 상점 (data/economy.json) =====================
+// 돈은 주인공 한 사람의 통장(player.money). 한 달마다 월급과 배우자 수입이 들어오고 생활비와 아이 양육비가 나간다.
+function ensureEcon(p) {
+  if (!ECO) return
+  p.money ??= ECO.startMoney
+  p.job ??= null
+  p.inv ??= {}
+  p.comfort ??= 0
+  p.owned ??= []
+  p.applyCool ??= {}
+}
+const won = (n) => `${Math.round(n)}${ECO.unit}`
+const jobNpcRel = (j) => (j?.npc ? rels.find((r) => other(r).npcId === j.npc && ACTIVE_STAGES.has(r.stage) && r.stage !== 'estranged') ?? null : null)
+const jobOpen = (j) => !j.npc || !!jobNpcRel(j)    // 가게 주인(주요 인물)이 마을에 있고 사이가 틀어지지 않아야 일자리가 보인다
+const hireChance = (j) => clamp(j.hire.base + Object.entries(j.hire.per ?? {}).reduce((a, [ax, v]) => a + v * player.traits[ax], 0), 0.05, 0.95)
+const curJob = () => (player.job ? JOB_BY_ID.get(player.job.id) : null)
+const jobLevel = () => curJob().levels[player.job.level]
+function monthlyFlow() {
+  const pay = player.job ? jobLevel().pay : 0
+  const spouse = partnerRel()?.stage === 'spouse' ? ECO.spouseIncomePer30d : 0
+  // 버는 만큼 씀씀이도 커진다: 생활비를 넘는 수입의 lifestyleShare만큼이 생활비에 더해진다
+  const cost = ECO.livingPer30d + ECO.childPer30d * residentMinors().length + (ECO.lifestyleShare ?? 0) * Math.max(0, pay + spouse - ECO.livingPer30d)
+  return { pay, spouse, income: pay + spouse, cost }
+}
+function hire(j) {
+  player.job = { id: j.id, level: 0, perf: 0, since: day, levelSince: day }
+  say(`💼 ${j.place}에서 ${j.levels[0].title}(으)로 일하게 됐다 (한 달 ${won(j.levels[0].pay)})`, `${j.place}에서 ${j.levels[0].title}(으)로 일하게 됐다.`, { kind: 'job', tone: 'good' })
+  note(player, 'job', `${j.place} ${j.levels[0].title}`)
+}
+function leaveJob(text) {
+  const j = curJob()
+  player.job = null
+  emit({ kind: 'job', line: `[${fmt()}] 💼 ${text}`, text: fixJosa(text), tone: 'calm', notable: true })
+  note(player, 'job', `${j.place}을(를) 그만둠`)
+}
+// 받는 사람의 취향: 주요 인물은 economy.json의 loved/hated, 그 밖의 사람은 사람마다 정해진 숨은 취향(난수를 쓰지 않음)
+function tasteOf(B, it) {
+  if (B.npcId) return it.loved?.includes(B.npcId) ? 'loved' : it.hated?.includes(B.npcId) ? 'hated' : 'liked'
+  let h = 0
+  for (const ch of `${B.id}:${it.id}`) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0
+  h = (h ^ (h >>> 13)) % 10
+  return h < 2 ? 'loved' : h < 3 ? 'hated' : 'liked'
+}
+function economyStep() {
+  if (!ECO) return
+  const k = DT / 30
+  const f = monthlyFlow()
+  player.money += (f.income - f.cost) * k
+  if (!interactive && !player.job && ageOf(player) < 65 && chance(perTurn(0.4))) {   // 시뮬레이션 봇: 일자리를 찾아 지원한다
+    const open = ECO.jobs.filter((j) => jobOpen(j) && ageOf(player) >= (j.minAge ?? 0))
+    const j = open.length ? pick(open) : null
+    if (j && chance(hireChance(j))) hire(j)
+  }
+  const j = curJob()
+  if (j) {
+    if (!jobOpen(j)) leaveJob(`${j.place} 사정으로 일을 그만두게 됐다.`)
+    else {
+      const wk = ECO.work
+      player.job.perf = clamp(player.job.perf + 0.12 * k * (1 + player.traits.계획성 / 20), -10, 30)
+      const lv = player.job.level
+      if (lv + 1 < j.levels.length && day - player.job.levelSince >= wk.promoteAfterDays && player.job.perf >= wk.perfPerLevel * (lv + 1) && chance(perTurn(wk.promotePer30d))) {
+        player.job.level++; player.job.levelSince = day
+        const t = j.levels[player.job.level]
+        say(`📈 ${j.place}에서 ${t.title}(으)로 올라갔다 (한 달 ${won(t.pay)})`, `${j.place}에서 ${t.title}(으)로 올라갔다. 월급이 ${won(t.pay)}이(가) 됐다.`, { kind: 'job', tone: 'good' })
+        note(player, 'job', `${t.title}(으)로 승진`)
+      }
+      const r = jobNpcRel(j)
+      if (r && chance(perTurn(wk.contactPer30d))) contactOnce(r)          // 같이 일하면 자주 마주친다
+      if (chance(perTurn(wk.eventPer30d))) fireHook('work', r)
+    }
+  }
+  if (chance(perTurn(ECO.lifeEventPer30d))) fireHook('life', null)
+  const pr = partnerRel()
+  if (pr && player.comfort) pr.short = clamp(pr.short + player.comfort * 0.4 * k, -100, 100)   // 아늑한 집은 함께 사는 사람의 기분을 조금씩 올린다
+  if (pr && player.money < 0) pr.short = clamp(pr.short - 0.8 * k, -100, 100)                 // 빚이 있으면 집안 분위기가 조금씩 가라앉는다
+  if (player.money < 0 && !player.broke) {
+    player.broke = true
+    if (!fireHook('broke', null)) say(`💸 통장 잔고가 바닥났다`, '통장 잔고가 바닥났다.', { kind: 'money', tone: 'bad' })
+  } else if (player.money >= 0) player.broke = false
+}
+// 경제 행동: 열심히 일하기(시간 1), 지원하기(시간 1), 그만두기, 사기, 선물 주기(시간 1)
+function econAct(id, targetId, arg) {
+  if (id === 'work') {
+    const j = curJob()
+    if (!j) throw new Error('지금은 일이 없어요')
+    actionPoints--
+    player.job.perf = clamp(player.job.perf + 1, -10, 30)
+    const bonus = Math.round(jobLevel().pay * ECO.work.hardWorkBonus)
+    player.money += bonus
+    const text = fixJosa(renderText(oneOf(j.work) ?? '{job}에서 하루 종일 땀 흘려 일했다.', jobNpcRel(j)) + ` (+${won(bonus)})`)
+    emit({ kind: 'job', line: `[${fmt()}] 💼 ${text}`, text, tone: 'good', notable: false })
+    if (chance(0.3)) fireHook('work', jobNpcRel(j))
+    return { success: true, text }
+  }
+  if (id === 'apply') {
+    const j = JOB_BY_ID.get(arg)
+    const v = jobsView().find((x) => x.id === arg)
+    if (!j || !v) throw new Error('지금은 지원할 수 없는 일자리예요')
+    if (!v.ok) throw new Error(v.reason)
+    actionPoints--
+    player.applyCool[j.id] = day
+    if (!chance(hireChance(j))) {
+      const text = fixJosa(`${j.place}에 지원했지만 이번엔 연락이 오지 않았다.`)
+      emit({ kind: 'job', line: `[${fmt()}] 💼 ${text}`, text, tone: 'bad', notable: true })
+      return { success: false, text }
+    }
+    if (player.job) leaveJob(`${curJob().place}을(를) 그만뒀다.`)
+    hire(j)
+    return { success: true, text: fixJosa(`${j.place}에서 ${j.levels[0].title}(으)로 일하게 됐다!`) }
+  }
+  if (id === 'quit') {
+    if (!player.job) throw new Error('지금은 일이 없어요')
+    const text = fixJosa(`${curJob().place}을(를) 그만뒀다.`)
+    leaveJob(text)
+    return { success: true, text }
+  }
+  if (id === 'buy') {
+    const it = ITEM_BY_ID.get(arg)
+    const v = shopView().find((x) => x.id === arg)
+    if (!it || !v) throw new Error('없는 물건이에요')
+    if (!v.ok) throw new Error(v.reason)
+    player.money -= it.price
+    let text = `${it.label}을(를) 샀다 (-${won(it.price)})`
+    if (it.cat === 'gift' || it.cat === 'ring') player.inv[it.id] = (player.inv[it.id] ?? 0) + 1
+    else if (it.cat === 'home') { player.owned.push(it.id); player.comfort += it.comfort; text += '. 집이 조금 더 아늑해졌다' }
+    else {
+      const who = it.cat === 'kid' ? parentChild() : player
+      for (const [ax, d] of Object.entries(it.traits)) who.traits[ax] = clamp(who.traits[ax] + d, -10, 10)
+      if (it.cat === 'kid') { who.care = (who.care ?? 0) + 1; note(who, 'parenting', it.label); text = `${who.name}에게 ${it.label} (-${won(it.price)})` }
+      else note(player, 'self', it.label)
+    }
+    text = fixJosa(text)
+    emit({ kind: 'shop', line: `[${fmt()}] 🛍 ${text}`, text, tone: 'calm', notable: false })
+    return { success: true, text }
+  }
+  if (id === 'give') {
+    const it = ITEM_BY_ID.get(arg)
+    const r = rels.find((x) => other(x).id === targetId)
+    if (!it || !(player.inv[it.id] > 0)) throw new Error('가지고 있지 않은 물건이에요')
+    if (!r || !ACTIVE_STAGES.has(r.stage) || r.stage === 'estranged') throw new Error('지금은 선물을 줄 수 없는 사이예요')
+    actionPoints--
+    player.inv[it.id]--
+    const B = other(r)
+    const taste = tasteOf(B, it)
+    const appeal = it.appeal ?? 3
+    applyEffects(taste === 'loved' ? [{ short: appeal * 2 + 4 }, { bond: 3 }] : taste === 'hated' ? [{ short: -(appeal + 3) }] : [{ short: appeal }, { bond: 1 }], r)
+    ;(r.gifted ??= {})[it.id] = taste
+    const text = renderText(oneOf(ECO.giftTexts[taste]), r, { item: it.label })
+    emit({ kind: 'action', line: `[${fmt()}] 🎁 ${it.id} → ${B.name} (${taste}): ${text}`, text, tone: taste === 'hated' ? 'bad' : 'good', notable: true, partnerId: B.id, partnerName: B.name })
+    return { success: taste !== 'hated', text }
+  }
+  return null
+}
+function jobsView() {
+  return ECO.jobs.filter(jobOpen).map((j) => {
+    const left = (player.applyCool[j.id] ?? -1e9) + 60 - day
+    const cur = player.job?.id === j.id
+    const reason = cur ? '지금 하는 일' : ageOf(player) < (j.minAge ?? 0) ? `${j.minAge}세부터 지원할 수 있어요` : left > 0 ? `${Math.ceil(left / 30)}개월 뒤에 다시 지원할 수 있어요` : noTimeReason()
+    return { id: j.id, label: j.label, place: j.place, desc: j.desc ?? '', title: j.levels[0].title, pay: j.levels[0].pay, top: j.levels[j.levels.length - 1].pay, odds: oddsWord(hireChance(j)) ?? '확실함', ok: !reason, reason, current: cur, npcName: j.npc ? other(jobNpcRel(j)).name : null }
+  })
+}
+function shopView() {
+  const kid = parentChild()
+  return ECO.shop.map((it) => {
+    const owned = it.cat === 'home' && player.owned.includes(it.id)
+    const reason = owned ? '이미 있어요' : it.cat === 'kid' && !kid ? '함께 사는 어린 자녀가 없어요' : player.money < it.price ? '돈이 모자라요' : null
+    return { id: it.id, label: it.label, price: it.price, cat: it.cat, desc: it.desc ?? '', ok: !reason, reason, have: player.inv[it.id] ?? 0, forChild: it.cat === 'kid' && kid ? kid.name : null }
+  })
+}
+// 인물 카드의 선물 목록: 가진 선물과, 알고 지낸 만큼의 취향 힌트
+function giftsFor(r) {
+  if (!ECO || !ACTIVE_STAGES.has(r.stage) || r.stage === 'estranged') return []
+  const B = other(r)
+  return Object.entries(player.inv).filter(([id, n]) => n > 0 && ITEM_BY_ID.get(id)?.cat === 'gift').map(([id, n]) => {
+    const it = ITEM_BY_ID.get(id)
+    const known = r.gifted?.[id] ?? (B.npcId && r.peak >= 30 ? tasteOf(B, it) : null)
+    return { id, label: it.label, count: n, hint: known === 'loved' ? '좋아할 것 같다' : known === 'hated' ? '별로 안 좋아할 것 같다' : null, ok: !noTimeReason(), reason: noTimeReason() }
+  })
+}
+function economyView() {
+  if (!ECO) return null
+  const f = monthlyFlow()
+  const j = curJob()
+  return {
+    unit: ECO.unit, money: Math.round(player.money), ...f, net: f.income - f.cost, comfort: player.comfort,
+    job: j ? {
+      id: j.id, label: j.label, place: j.place, title: jobLevel().title, pay: jobLevel().pay, level: player.job.level + 1, levels: j.levels.length,
+      perf: Math.round(player.job.perf), next: j.levels[player.job.level + 1]?.title ?? null, npcName: jobNpcRel(j) ? other(jobNpcRel(j)).name : null,
+    } : null,
+    workReason: noTimeReason(), jobs: jobsView(), shop: shopView(),
+    inventory: Object.entries(player.inv).filter(([, n]) => n > 0).map(([id, n]) => ({ id, label: ITEM_BY_ID.get(id)?.label ?? id, count: n })),
+  }
 }
 function setParentFocus(id) {
   if (!residentMinors().some((k) => k.id === id)) throw new Error('함께 사는 어린 자녀가 아닙니다')
@@ -1219,7 +1443,7 @@ function relationsView() {
       id: B.id, name: B.name, stage: r.stage, stageKo: STAGE_KO[r.stage], romance: r.romance,
       bond: Math.round(r.bond) + 0, short: Math.round(r.short) + 0, peak: Math.round(r.peak) + 0, mood: moodOf(r.short),
       resent: Math.round(r.resent?.[B.id] ?? 0), focus: focusId === B.id, person: personView(B), isNew: !r.fixed && day - (r.since ?? 0) < 120,
-      fixed: !!r.fixed, actions: personActions(r),
+      fixed: !!r.fixed, actions: personActions(r), gifts: giftsFor(r),
     }
   })
 }
@@ -1249,7 +1473,7 @@ function snapshot() {
     mode: curMode, dt: DT, over: ended, focusId, pregnant: !!pregnancy,
     player: personView(player), relations: relationsView(), tree: treeNode(player),
     pending: pendingView(), stats: { ...stats },
-    ap: { left: actionPoints, max: apMax() }, selfActions: selfActions(), parenting: parentingView(), interactive,
+    ap: { left: actionPoints, max: apMax() }, selfActions: selfActions(), parenting: parentingView(), interactive, economy: economyView(),
   }
 }
 
@@ -1309,6 +1533,7 @@ function importState(s) {
   actionPoints = s.actionPoints ?? apMax(); parentFocusId = s.parentFocusId ?? null
   people.clear(); for (const p of s.people) people.set(p.id, p)
   player = people.get(s.playerId)
+  ensureEcon(player)   // 경제가 생기기 전 저장도 불러올 수 있게
   rels.length = 0; rels.push(...s.rels.map((r) => ({ since: 0, ...r })))
   pregnancy = s.pregnancy ? { ...s.pregnancy, bearer: people.get(s.pregnancy.bearer), other: people.get(s.pregnancy.other) } : null
   Object.keys(stats).forEach((k) => delete stats[k]); Object.assign(stats, s.stats)

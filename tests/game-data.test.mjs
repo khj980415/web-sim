@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { matches, pickText, validateEvents, validateMilestones } from '../src/engine/game-data.js'
+import { matches, pickText, validateEvents, validateMilestones, validateEconomy } from '../src/engine/game-data.js'
 
 const AXES = ['사교성', '다정함', '계획성', '안정성', '호기심', '친밀욕구']
 const STAGES = ['stranger', 'acquaintance', 'friend', 'lover', 'spouse']
@@ -107,4 +107,15 @@ test('검증: afterDays는 next와 함께, 0 이상의 숫자', () => {
   assert.match(errorOf(() => validateEvents(d, env)), /afterDays: next와 같은 효과 안에서/)
   d = load('events.json'); d.events.push({ id: 'x', hook: 'birth', effects: [{ next: 'chat', afterDays: -5 }] })
   assert.match(errorOf(() => validateEvents(d, env)), /afterDays: 0 이상의 숫자/)
+})
+
+test('검증: economy.json (직업, 상점)', () => {
+  const ok = validateEconomy(load('economy.json'), env)
+  assert.ok(ok.jobs.length >= 10 && ok.shop.length >= 20)
+  let d = load('economy.json'); d.shop[0].cat = 'food'
+  assert.throws(() => validateEconomy(d, env), /cat/)
+  d = load('economy.json'); d.jobs[0].levels = []
+  assert.throws(() => validateEconomy(d, env), /levels/)
+  d = load('economy.json'); d.shop.find((x) => x.cat === 'self').traits = { 용기: 1 }
+  assert.throws(() => validateEconomy(d, env), /알 수 없는 성격 축/)
 })

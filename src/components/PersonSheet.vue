@@ -34,6 +34,15 @@
             <span v-if="a.reason || a.odds" class="act__sub">{{ a.reason || a.odds }}</span>
           </button>
         </div>
+        <template v-if="gifts.length">
+          <h3 class="sheet__h">선물 주기</h3>
+          <div class="acts">
+            <button v-for="g in gifts" :key="g.id" class="act" type="button" :disabled="!g.ok || busy" @click="$emit('act', 'give', person.id, g.id)">
+              <span>{{ g.label }} <span class="count">{{ g.count }}</span></span>
+              <span v-if="g.reason || g.hint" class="act__sub">{{ g.reason || g.hint }}</span>
+            </button>
+          </div>
+        </template>
         <p v-if="result" class="sheet__result" :class="result.success ? 'is-good' : 'is-bad'" role="status">{{ result.text }}</p>
       </template>
 
@@ -61,7 +70,7 @@ export default {
   components: { PersonAvatar },
   props: {
     person: { type: Object, required: true }, log: { type: Array, default: () => [] },
-    rel: { type: Object, default: null }, actions: { type: Array, default: () => [] },
+    rel: { type: Object, default: null }, actions: { type: Array, default: () => [] }, gifts: { type: Array, default: () => [] },
     ap: { type: Object, default: () => ({ left: 0, max: 0 }) }, result: { type: Object, default: null }, busy: Boolean,
   },
   emits: ['close', 'act'],

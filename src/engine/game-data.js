@@ -13,14 +13,16 @@ const OPS = {
   eq: (a, b) => a === b,
 }
 // npc: 상대 주요 인물 id(npcs.json), kids: 함께 사는 어린 자녀 수, married: 주인공에게 배우자가 있는가, age: 주인공 나이, immortal: 주인공이 영생인가
-const COND_KEYS = ['short', 'bond', 'peak', 'mood', 'romance', 'noPartner', 'npc', 'kids', 'married', 'age', 'immortal']
+// money: 주인공의 돈, employed: 일하는 중인가, job: 직업 id(economy.json), perf: 직장 평판
+const COND_KEYS = ['short', 'bond', 'peak', 'mood', 'romance', 'noPartner', 'npc', 'kids', 'married', 'age', 'immortal', 'money', 'employed', 'job', 'perf']
 const FLAG_RE = /^flag:[A-Za-z0-9_]+$/   // "flag:promised": true  → 관계에 promised 표식이 있는가
 const NAME_RE = /^[A-Za-z0-9_]+$/
 const RULES = ['similar', 'higher', 'min']
 const MILESTONE_EFFECTS = ['marry']
-export const HOOKS = ['contact', 'marry', 'birth', 'independent', 'estranged', 'reconciled', 'meet', 'parted', 'adopt', 'confessed', 'proposed', 'twins']
+export const HOOKS = ['contact', 'marry', 'birth', 'independent', 'estranged', 'reconciled', 'meet', 'parted', 'adopt', 'confessed', 'proposed', 'twins', 'work', 'life', 'broke']
 // stage: 관계 단계를 바꾼다 (lover/spouse/friend/estranged). contact: 그 사람과 일상 이벤트를 N번 더 겪는다. resent: 상대의 앙금 ±
-const EFFECT_KEYS = ['short', 'bond', 'setFlag', 'clearFlag', 'next', 'afterDays', 'stage', 'contact', 'resent']
+// money: 주인공의 돈 ±, perf: 직장 평판 ± (승진에 쓰임)
+const EFFECT_KEYS = ['short', 'bond', 'setFlag', 'clearFlag', 'next', 'afterDays', 'stage', 'contact', 'resent', 'money', 'perf']
 const STAGE_EFFECT = ['friend', 'lover', 'spouse', 'estranged']
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 
@@ -94,7 +96,7 @@ function checkEffects(effects, where, errs, acc) {
     if (!ef || typeof ef !== 'object' || Array.isArray(ef) || !Object.keys(ef).length) return errs.push(`${w}: 효과 객체가 필요합니다`)
     for (const [k, v] of Object.entries(ef)) {
       if (!EFFECT_KEYS.includes(k)) { errs.push(`${w}: 알 수 없는 효과 "${k}" (사용 가능: ${EFFECT_KEYS.join(', ')})`); continue }
-      if (k === 'short' || k === 'bond' || k === 'resent') { if (!isNum(v)) errs.push(`${w}.${k}: 숫자여야 합니다`) }
+      if (['short', 'bond', 'resent', 'money', 'perf'].includes(k)) { if (!isNum(v)) errs.push(`${w}.${k}: 숫자여야 합니다`) }
       else if (k === 'contact') { if (!(Number.isInteger(v) && v >= 1 && v <= 5)) errs.push(`${w}.contact: 1~5 정수여야 합니다`) }
       else if (k === 'stage') { if (!STAGE_EFFECT.includes(v)) errs.push(`${w}.stage: ${STAGE_EFFECT.join(', ')} 중 하나여야 합니다`) }
       else if (k === 'afterDays') {
@@ -303,6 +305,8 @@ export function validateActions(data, { axes, stages }) {
     if (a.cooldownDays !== undefined && !(isNum(a.cooldownDays) && a.cooldownDays >= 0)) errs.push(`${w}.cooldownDays: 0 이상의 숫자`)
     checkWhen(a.when, `${w}.when`, errs)
     checkChance(a.chance, `${w}.chance`, errs)
+    if (a.cost !== undefined && !(isNum(a.cost) && a.cost >= 0)) errs.push(`${w}.cost: 0 이상의 숫자 (드는 돈)`)
+    if (a.boost !== undefined && (typeof a.boost?.item !== 'string' || !isNum(a.boost?.add))) errs.push(`${w}.boost: { item: 상점 물건 id, add: 더해지는 확률 } (물건은 쓰면 사라진다)`)
     for (const r of ['success', 'fail']) {
       if (a[r] === undefined) continue
       if (a[r].text !== undefined && !isTextish(a[r].text)) errs.push(`${w}.${r}.text: 문자열 또는 문자열 배열(하나를 무작위로 씀)`)
@@ -383,5 +387,51 @@ export function validateMilestones(data, { axes, stages }) {
     })
   }
   fail('milestones.json', errs)
+  return data
+}
+
+// ===================== economy.json: 직업, 상점, 생활비 =====================
+const SHOP_CATS = ['gift', 'ring', 'self', 'home', 'kid']
+export function validateEconomy(data, { axes }) {
+  const errs = []
+  if (!data || !Array.isArray(data.jobs) || !Array.isArray(data.shop)) throw new Error('economy.json: jobs, shop 배열이 필요합니다')
+  for (const k of ['startMoney', 'livingPer30d', 'childPer30d', 'spouseIncomePer30d', 'lifeEventPer30d']) if (!isNum(data[k])) errs.push(`${k}: 숫자가 필요합니다`)
+  if (data.lifestyleShare !== undefined && !(isNum(data.lifestyleShare) && data.lifestyleShare >= 0 && data.lifestyleShare < 1)) errs.push('lifestyleShare: 0~1 미만 숫자')
+  const wk = data.work ?? {}
+  for (const k of ['eventPer30d', 'contactPer30d', 'hardWorkBonus', 'promoteAfterDays', 'promotePer30d', 'perfPerLevel']) if (!isNum(wk[k])) errs.push(`work.${k}: 숫자가 필요합니다`)
+  const checkTraits = (t, w) => { for (const [ax, v] of Object.entries(t ?? {})) {
+    if (!axes.includes(ax)) errs.push(`${w}.traits: 알 수 없는 성격 축 "${ax}"`)
+    if (!(Number.isInteger(v) && v !== 0 && Math.abs(v) <= 3)) errs.push(`${w}.traits.${ax}: -3~3 정수(0 제외)`)
+  } }
+  const ids = new Set()
+  data.jobs.forEach((j, i) => {
+    const w = `jobs[${i}]${j?.id ? ` (${j.id})` : ''}`
+    if (!j || typeof j.id !== 'string' || !NAME_RE.test(j.id)) return errs.push(`${w}: id(영문/숫자/_)가 필요합니다`)
+    if (ids.has(j.id)) errs.push(`${w}: id 중복`)
+    ids.add(j.id)
+    for (const k of ['label', 'place']) if (typeof j[k] !== 'string' || !j[k]) errs.push(`${w}.${k}: 문자열이 필요합니다`)
+    if (!Array.isArray(j.levels) || !j.levels.length || j.levels.some((l) => typeof l?.title !== 'string' || !isNum(l?.pay))) errs.push(`${w}.levels: [{ title, pay }] 배열 (pay는 한 달 수입)`)
+    if (!j.hire || !isNum(j.hire.base)) errs.push(`${w}.hire: { base, per: { 성격축: 숫자 } } (붙을 확률)`)
+    else for (const ax of Object.keys(j.hire.per ?? {})) if (!axes.includes(ax)) errs.push(`${w}.hire.per: 알 수 없는 성격 축 "${ax}"`)
+    if (j.npc !== undefined && (typeof j.npc !== 'string' || !NAME_RE.test(j.npc))) errs.push(`${w}.npc: npcs.json의 id`)
+    if (j.minAge !== undefined && !isNum(j.minAge)) errs.push(`${w}.minAge: 숫자`)
+    if (j.work !== undefined && !isTextish(j.work)) errs.push(`${w}.work: 문자열 또는 문자열 배열 ("열심히 일하기" 글)`)
+  })
+  const items = new Set()
+  data.shop.forEach((it, i) => {
+    const w = `shop[${i}]${it?.id ? ` (${it.id})` : ''}`
+    if (!it || typeof it.id !== 'string' || !NAME_RE.test(it.id)) return errs.push(`${w}: id(영문/숫자/_)가 필요합니다`)
+    if (items.has(it.id)) errs.push(`${w}: id 중복`)
+    items.add(it.id)
+    if (typeof it.label !== 'string' || !it.label) errs.push(`${w}.label: 문자열이 필요합니다`)
+    if (!(isNum(it.price) && it.price >= 0)) errs.push(`${w}.price: 0 이상의 숫자`)
+    if (!SHOP_CATS.includes(it.cat)) errs.push(`${w}.cat: ${SHOP_CATS.join(', ')} 중 하나`)
+    for (const k of ['loved', 'hated']) if (it[k] !== undefined && (!Array.isArray(it[k]) || it[k].some((x) => typeof x !== 'string'))) errs.push(`${w}.${k}: npc id 배열`)
+    if ((it.cat === 'self' || it.cat === 'kid') && !it.traits) errs.push(`${w}: ${it.cat} 물건은 traits가 필요합니다`)
+    checkTraits(it.traits, w)
+    if (it.cat === 'home' && !isNum(it.comfort)) errs.push(`${w}.comfort: 숫자 (집의 아늑함)`)
+  })
+  for (const k of ['loved', 'liked', 'hated']) if (!isTextish(data.giftTexts?.[k])) errs.push(`giftTexts.${k}: 문자열 배열`)
+  fail('economy.json', errs)
   return data
 }
