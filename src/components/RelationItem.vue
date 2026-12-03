@@ -1,15 +1,14 @@
 <template>
-  <li class="rel" :class="['rel--' + rel.stage]">
-    <button class="rel__who" type="button" @click="$emit('open', rel.id)">
-      <PersonAvatar :avatar="rel.person.avatar" :size="52" bg="var(--paper-2)" />
-      <span class="rel__text">
-        <strong>{{ rel.name }}<span v-if="rel.isNew && rel.stage !== 'deceased'" class="tag">새로 만남</span></strong>
-        <span>{{ rel.stageKo }} · {{ rel.mood }}</span>
+  <li class="person" :class="['is-' + rel.stage, { 'is-focus': rel.focus }]">
+    <button class="person__who" type="button" @click="$emit('open', rel.id)">
+      <PersonAvatar :avatar="rel.person.avatar" :size="40" bg="var(--surface-2)" />
+      <span class="person__text">
+        <span class="person__name">{{ rel.name }}<span v-if="rel.isNew && rel.stage !== 'deceased'" class="tag">새로 만남</span></span>
+        <span class="person__meta">{{ meta }}</span>
       </span>
     </button>
-    <div class="meter" role="img" :aria-label="`유대 ${rel.bond}`"><i :style="{ width: rel.bond + '%' }"></i></div>
-    <p v-if="rel.stage === 'estranged'" class="rel__note">서운한 마음이 아직 남아 있어요.</p>
-    <button v-if="canFocus" class="chip" type="button" :aria-pressed="rel.focus" :class="{ 'is-on': rel.focus }" @click="$emit('focus', rel.id)">{{ rel.focus ? '함께 보내는 중' : '함께 보내기' }}</button>
+    <span v-if="showBond" class="bond" role="img" :aria-label="`유대 ${rel.bond}`"><i :style="{ width: rel.bond + '%' }"></i></span>
+    <button v-if="canFocus" class="focus" type="button" :aria-pressed="rel.focus" :aria-label="`${rel.name}와 함께 보내기`" @click="$emit('focus', rel.id)">함께</button>
   </li>
 </template>
 
@@ -20,6 +19,14 @@ export default {
   components: { PersonAvatar },
   props: { rel: { type: Object, required: true } },
   emits: ['open', 'focus'],
-  computed: { canFocus() { return this.rel.stage !== 'estranged' && this.rel.stage !== 'deceased' } },
+  computed: {
+    canFocus() { return this.rel.stage !== 'estranged' && this.rel.stage !== 'deceased' },
+    showBond() { return this.rel.stage !== 'deceased' },
+    meta() {
+      if (this.rel.stage === 'estranged') return `${this.rel.person.age}세, 서운한 마음이 남아 있음`
+      if (this.rel.stage === 'deceased') return `${this.rel.person.age}세에 떠남`
+      return `${this.rel.person.age}세, ${this.rel.mood}`
+    },
+  },
 }
 </script>

@@ -10,51 +10,286 @@
     "slots": "gen1 = 주인공 + 배우자, gen2 = 1세대의 직계 자녀. 2세대가 가득 차면 선천 영생은 태어나지 않는다.",
     "chain": "steps를 차례로 통과. 단계마다 minDays 이후부터 30일 기준 chance 확률로 통과하고, 못 하면 setbackPerYear 확률로 한 단계 후퇴. modifier는 성격 축에 따른 성공 확률 보정(min ~ min+span).",
     "text": "직접 채워 넣는 글 자리.",
-    "social": "새 인물이 나타나고 떠나는 규칙. maxActive = 곁에 동시에 있을 수 있는 사람 수(배우자/연인 포함), meetPer30d = 30일 기준 새 인물을 만날 확률(사교성이 높을수록 더 자주), names = 새 인물 이름 후보, drift = 단계별로 멀어져 떠날 확률(minDays: 알고 지낸 지 최소 며칠 뒤부터, when: 조건)."
+    "social": "새 인물이 나타나고 떠나는 규칙. maxActive = 곁에 동시에 있을 수 있는 사람 수(배우자/연인 포함), meetPer30d = 30일 기준 새 인물을 만날 기본 확률(사교성이 높을수록, 곁에 사람이 적을수록 더 자주. 상한에 가까워질수록 줄어듦), names = 새 인물 이름 후보, childNames = 아이 이름 후보, drift = 단계별로 멀어져 떠날 확률(minDays: 알고 지낸 지 최소 며칠 뒤부터, when: 조건)."
   },
   "social": {
-    "maxActive": 6,
-    "meetPer30d": 0.16,
-    "names": ["윤슬", "가온", "다솜", "로운", "세찬", "아린", "은호", "한결", "보미", "지안", "새봄", "이든", "여름", "단우", "해솔", "초아", "온유", "바다", "도담", "별하", "주원", "시안", "하늘", "누리", "재희", "서진", "유진", "현우", "미르", "슬기", "다온", "윤재", "지율", "선우", "나윤", "태오", "은재", "하율", "규리", "연우", "소담", "이현", "채아", "승호", "다인", "건우", "마루", "수빈", "예린", "준서", "아라", "정우", "봄이", "하진", "루아", "도하", "세아", "진솔", "한별", "우진"],
+    "maxActive": 20,
+    "meetPer30d": 0.5,
+    "names": [
+      "윤슬",
+      "가온",
+      "다솜",
+      "로운",
+      "한결",
+      "지안",
+      "이든",
+      "해솔",
+      "온유",
+      "도담",
+      "별하",
+      "누리",
+      "서진",
+      "미르",
+      "하율",
+      "루아",
+      "세아",
+      "테오",
+      "루카",
+      "마테오",
+      "엘리오",
+      "노아",
+      "레오",
+      "카이",
+      "일리야",
+      "요나스",
+      "라비",
+      "오마르",
+      "미카",
+      "소렌",
+      "아드리안",
+      "니코",
+      "에밀",
+      "사샤",
+      "타오",
+      "하킴",
+      "미라",
+      "이네스",
+      "레일라",
+      "프레야",
+      "아마라",
+      "셀린",
+      "하나",
+      "소라",
+      "아이코",
+      "노르",
+      "엘라",
+      "클로이",
+      "마야",
+      "리나",
+      "율리아",
+      "나디아",
+      "에바",
+      "아샤",
+      "파리사",
+      "잉그리드",
+      "로사",
+      "메이",
+      "린",
+      "카밀라",
+      "조이",
+      "베아",
+      "올가",
+      "자라",
+      "니나",
+      "아니카"
+    ],
     "drift": [
-      { "stage": "stranger", "minDays": 240, "chancePer30d": 0.10, "when": { "bond": { "lt": 8 } } },
-      { "stage": "acquaintance", "minDays": 365, "chancePer30d": 0.05, "when": { "bond": { "lt": 18 } } },
-      { "stage": "friend", "minDays": 730, "chancePer30d": 0.012, "when": { "bond": { "lt": 40 } } },
-      { "stage": "estranged", "minDays": 1095, "chancePer30d": 0.03 }
+      {
+        "stage": "stranger",
+        "minDays": 180,
+        "chancePer30d": 0.1,
+        "when": {
+          "bond": {
+            "lt": 8
+          }
+        }
+      },
+      {
+        "stage": "acquaintance",
+        "minDays": 365,
+        "chancePer30d": 0.04,
+        "when": {
+          "bond": {
+            "lt": 16
+          }
+        }
+      },
+      {
+        "stage": "friend",
+        "minDays": 730,
+        "chancePer30d": 0.01,
+        "when": {
+          "bond": {
+            "lt": 30
+          }
+        }
+      },
+      {
+        "stage": "estranged",
+        "minDays": 1095,
+        "chancePer30d": 0.03
+      }
+    ],
+    "childNames": [
+      "서윤",
+      "하준",
+      "지아",
+      "라온",
+      "소율",
+      "시우",
+      "오웬",
+      "릴리",
+      "에단",
+      "이브",
+      "아론",
+      "루시",
+      "펠릭스",
+      "노엘",
+      "헤이즐",
+      "마일로",
+      "스텔라",
+      "주노",
+      "아이라",
+      "레비",
+      "올리브",
+      "제이드",
+      "케이",
+      "로완",
+      "이리스",
+      "티모",
+      "유키",
+      "하루",
+      "메이블",
+      "실라스",
+      "아델",
+      "핀",
+      "비비안",
+      "오리온",
+      "세라",
+      "다니엘",
+      "미아",
+      "루벤",
+      "아스트리드",
+      "에코"
     ]
   },
   "relationStages": {
     "transitions": [
-      { "from": "stranger", "to": "acquaintance", "when": { "bond": { "gte": 8 } } },
-      { "from": "acquaintance", "to": "friend", "when": { "bond": { "gte": 22 } } },
-      { "from": "friend", "to": "lover", "when": { "romance": true, "bond": { "gte": 48 }, "mood": { "gt": 3 }, "noPartner": true }, "chancePer30d": 0.25 },
-      { "from": "lover", "to": "spouse", "when": { "bond": { "gte": 72 }, "mood": { "gt": 0 } }, "chancePer30d": 0.2, "effect": "marry" }
+      {
+        "from": "stranger",
+        "to": "acquaintance",
+        "when": {
+          "bond": {
+            "gte": 8
+          }
+        }
+      },
+      {
+        "from": "acquaintance",
+        "to": "friend",
+        "when": {
+          "bond": {
+            "gte": 22
+          }
+        }
+      },
+      {
+        "from": "friend",
+        "to": "lover",
+        "when": {
+          "romance": true,
+          "bond": {
+            "gte": 42
+          },
+          "mood": {
+            "gt": 3
+          },
+          "noPartner": true
+        },
+        "chancePer30d": 0.3
+      },
+      {
+        "from": "lover",
+        "to": "spouse",
+        "when": {
+          "bond": {
+            "gte": 64
+          },
+          "mood": {
+            "gt": 0
+          }
+        },
+        "chancePer30d": 0.25,
+        "effect": "marry"
+      }
     ],
     "cooling": [
-      { "from": "lover", "to": "friend", "when": { "bond": { "lt": 36 } } }
+      {
+        "from": "lover",
+        "to": "friend",
+        "when": {
+          "bond": {
+            "lt": 32
+          }
+        }
+      }
     ],
-    "breakup": { "minPeak": 15, "ratio": 0.45, "floor": 4 }
+    "breakup": {
+      "minPeak": 15,
+      "ratio": 0.45,
+      "floor": 4
+    }
   },
   "immortality": {
-    "slots": { "gen1": 2, "gen2": 4 },
+    "slots": {
+      "gen1": 2,
+      "gen2": 4
+    },
     "innateChance": 0.02,
     "chains": {
       "quest": {
         "minAge": 25,
         "setbackPerYear": 0.08,
-        "modifier": { "axes": ["호기심", "계획성"], "min": 0.7, "span": 0.6 },
+        "modifier": {
+          "axes": [
+            "호기심",
+            "계획성"
+          ],
+          "min": 0.7,
+          "span": 0.6
+        },
         "steps": [
-          { "id": "trace", "minDays": 120, "chance": 0.5, "text": "" },
-          { "id": "trial1", "minDays": 180, "chance": 0.35, "text": "" },
-          { "id": "trial2", "minDays": 365, "chance": 0.25, "text": "" },
-          { "id": "rite", "minDays": 180, "chance": 0.4, "text": "" }
+          {
+            "id": "trace",
+            "minDays": 120,
+            "chance": 0.5,
+            "text": ""
+          },
+          {
+            "id": "trial1",
+            "minDays": 180,
+            "chance": 0.35,
+            "text": ""
+          },
+          {
+            "id": "trial2",
+            "minDays": 365,
+            "chance": 0.25,
+            "text": ""
+          },
+          {
+            "id": "rite",
+            "minDays": 180,
+            "chance": 0.4,
+            "text": ""
+          }
         ]
       },
       "convert": {
         "setbackPerYear": 0.08,
         "steps": [
-          { "id": "prepare", "minDays": 90, "chance": 0.5, "text": "" },
-          { "id": "rite", "minDays": 180, "chance": 0.35, "text": "" }
+          {
+            "id": "prepare",
+            "minDays": 90,
+            "chance": 0.5,
+            "text": ""
+          },
+          {
+            "id": "rite",
+            "minDays": 180,
+            "chance": 0.35,
+            "text": ""
+          }
         ]
       }
     }

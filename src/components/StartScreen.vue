@@ -16,7 +16,7 @@
           </div>
         </fieldset>
         <div class="start__actions">
-          <button class="btn btn--primary" type="submit">이야기 시작하기</button>
+          <button class="btn btn--accent" type="submit">이야기 시작하기</button>
           <button v-if="hasSave" class="btn" type="button" @click="$emit('continue')">이어서 하기</button>
         </div>
       </form>

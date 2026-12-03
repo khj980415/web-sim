@@ -3,10 +3,10 @@
     <section class="sheet__panel" role="dialog" aria-modal="true" :aria-labelledby="'sheet-title'" tabindex="-1" ref="panel">
       <button class="sheet__close btn" type="button" @click="$emit('close')">닫기</button>
       <header class="sheet__head">
-        <PersonAvatar :avatar="person.avatar" :size="96" bg="var(--paper-2)" />
+        <PersonAvatar :avatar="person.avatar" :size="96" bg="var(--surface-2)" />
         <div>
           <h2 id="sheet-title" class="sheet__name">{{ person.name }}</h2>
-          <p class="sheet__meta">{{ person.age }}세 · {{ person.gen }}세대 · {{ person.statusKo }}<template v-if="person.immortal"> · 영생</template><template v-if="person.stageLabel"> · {{ person.stageLabel }}</template></p>
+          <p class="sheet__meta">{{ person.age }}세, {{ person.gen }}세대, {{ person.statusKo }}<template v-if="person.adopted">, 입양</template><template v-if="person.immortal">, 영생</template><template v-if="person.stageLabel">, {{ person.stageLabel }}</template></p>
           <p class="sheet__meta">{{ person.look }}</p>
         </div>
       </header>

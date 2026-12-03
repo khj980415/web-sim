@@ -17,7 +17,7 @@ const FLAG_RE = /^flag:[A-Za-z0-9_]+$/   // "flag:promised": true  → 관계에
 const NAME_RE = /^[A-Za-z0-9_]+$/
 const RULES = ['similar', 'higher', 'min']
 const MILESTONE_EFFECTS = ['marry']
-export const HOOKS = ['contact', 'marry', 'birth', 'independent', 'estranged', 'reconciled', 'meet', 'parted']
+export const HOOKS = ['contact', 'marry', 'birth', 'independent', 'estranged', 'reconciled', 'meet', 'parted', 'adopt']
 const EFFECT_KEYS = ['short', 'bond', 'setFlag', 'clearFlag', 'next', 'afterDays']
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 
@@ -249,6 +249,7 @@ export function validateMilestones(data, { axes, stages }) {
     if (!(Number.isInteger(so.maxActive) && so.maxActive >= 1)) errs.push('social.maxActive: 1 이상의 정수여야 합니다')
     if (!isProb(so.meetPer30d)) errs.push('social.meetPer30d: 0 초과 1 이하여야 합니다')
     if (!Array.isArray(so.names) || so.names.length < 4 || so.names.some((n) => typeof n !== 'string' || !n)) errs.push('social.names: 이름 문자열을 4개 이상 넣어 주세요')
+    if (so.childNames !== undefined && (!Array.isArray(so.childNames) || so.childNames.length < 4 || so.childNames.some((n) => typeof n !== 'string' || !n))) errs.push('social.childNames: 이름 문자열을 4개 이상 넣어 주세요')
     if (!Array.isArray(so.drift)) errs.push('social.drift: 목록이어야 합니다')
     else so.drift.forEach((d, i) => {
       const w = `social.drift[${i}]`

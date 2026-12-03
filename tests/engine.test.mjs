@@ -55,3 +55,21 @@ test('새 인물이 나타나고, 가까워지지 못한 사람은 떠난다 (�
   assert.ok(s.stats.parted > 0, '멀어진 사람이 있어야 함')
   assert.ok(maxShown <= ms.social.maxActive, `곁에 있는 사람 ${maxShown}명 > 상한 ${ms.social.maxActive}`)
 })
+
+test('출생 밸런스: 40년 동안 평균 아이 수(출산+입양)가 1명 이상', () => {
+  let kids = 0
+  for (let seed = 1; seed <= 12; seed++) {
+    const g = make({ seed, playerGender: seed % 2 ? 'F' : 'M' })
+    while (g.day < 40 * 365 && !g.over) g.advance()
+    const st = g.snapshot().stats; kids += st.births + (st.adopted ?? 0)
+  }
+  assert.ok(kids / 12 >= 1, `평균 ${kids / 12}명`)
+})
+
+test('수백 년을 흘려도 오래전에 멀어진 남은 정리되어 저장이 커지지 않는다', () => {
+  const g = make({ mode: 'slow' })
+  while (g.day < 150 * 365 && !g.over) g.advance()
+  const st = g.exportState()
+  assert.ok(st.people.length < 150, `people ${st.people.length}`)
+  assert.ok(JSON.stringify(st).length < 1.5e6)
+})
