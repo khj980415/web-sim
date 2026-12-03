@@ -75,12 +75,14 @@ test('수백 년을 흘려도 오래전에 멀어진 남은 정리되어 저장�
 })
 
 // 선택을 모두 첫 번째로 고르며 n턴 진행
+// 기다리는 선택이 있으면 모두 첫 번째로 고른다 (행동이 만남을 만들면 인물 장면이 뜰 수 있다)
+const settle = (g) => { while (g.snapshot().pending) g.choose(g.snapshot().pending.choices[0].id) }
 const play = (g, n) => { for (let i = 0; i < n && !g.over; i++) { const r = g.advance(); if (r.blocked) g.choose(g.snapshot().pending.choices[0].id) } }
 
-test('이웃: 처음부터 있고, 오래 흘러도 떠나지 않는다', () => {
+test('주요 인물: 처음엔 arrive start만 있고, 나머지는 차례로 찾아오며, 떠나지 않는다', () => {
   const npcs = load('npcs.json').npcs
   const g = make({ interactive: true })
-  assert.equal(g.snapshot().relations.filter((r) => r.fixed).length, npcs.length)
+  assert.equal(g.snapshot().relations.filter((r) => r.fixed).length, npcs.filter((n) => (n.arrive ?? 'start') === 'start').length)
   play(g, 600)
   const s = g.snapshot()
   const fixed = s.relations.filter((r) => r.fixed)
@@ -93,9 +95,9 @@ test('행동: 한 턴에 쓸 수 있는 횟수가 있고, 쓰면 줄고, 턴이 
   const s = g.snapshot()
   assert.equal(s.ap.left, 3)
   const target = s.relations.find((r) => r.actions.some((a) => a.id === 'talk'))
-  g.act('talk', target.id)
+  g.act('talk', target.id); settle(g)
   assert.equal(g.snapshot().ap.left, 2)
-  g.act('talk', target.id); g.act('talk', target.id)
+  g.act('talk', target.id); settle(g); g.act('talk', target.id); settle(g)
   assert.throws(() => g.act('talk', target.id), /모두 썼습니다/)
   play(g, 1)
   assert.equal(g.snapshot().ap.left, 3)
@@ -180,4 +182,64 @@ test('v1 저장(예전 형식)도 불러올 수 있다', () => {
   for (const q of s.pending) delete q.type
   const b = make({ interactive: true }); b.importState(s)
   assert.equal(b.snapshot().day, g.snapshot().day)
+})
+
+test('쌍둥이: 한 번에 둘이 태어나고, 서로를 쌍둥이로 안다', () => {
+  let seen = false
+  for (let seed = 1; seed <= 10 && !seen; seed++) {
+    const g = make({ seed, cfg: { TWIN_CHANCE: 1 } })
+    while (!g.over && g.day < 40 * 365 && !g.snapshot().stats.twins) g.advance()
+    const s = g.snapshot()
+    if (!s.stats.twins) continue
+    const kids = s.tree.children.filter((c) => c.twin)
+    assert.ok(kids.length >= 2)
+    const a = kids[0], b = kids.find((k) => k.name === a.twin)
+    assert.ok(b && b.twin === a.name, '서로를 가리킨다')
+    if (a.identical) { assert.equal(a.gender, b.gender); assert.equal(a.look, b.look) }
+    seen = true
+  }
+  assert.ok(seen, '쌍둥이 확률 1이면 쌍둥이가 태어나야 함')
+})
+
+test('주요 인물 전용 이벤트는 그 사람에게만, once는 한 번만 나온다', () => {
+  const npcOf = new Map(load('events.json').events.filter((e) => e.npc).map((e) => [e.id, e.npc]))
+  const once = new Set(load('events.json').events.filter((e) => e.once).map((e) => e.id))
+  const seen = {}
+  for (let seed = 1; seed <= 4; seed++) {
+    const names = new Map(load('npcs.json').npcs.map((n) => [n.name, n.id]))
+    const g = make({ seed, onLog: (e) => {
+      if (!e.eventId || !npcOf.has(e.eventId)) return
+      assert.equal(names.get(e.partnerName), npcOf.get(e.eventId), `${e.eventId}가 다른 사람(${e.partnerName})에게 나옴`)
+      const k = `${seed}:${e.eventId}`
+      if (once.has(e.eventId)) assert.ok(!seen[k], `${e.eventId}가 두 번 나옴`)
+      seen[k] = true
+    } })
+    while (!g.over && g.day < 20 * 365) g.advance()
+  }
+  assert.ok(Object.keys(seen).length > 20, '전용 이벤트가 충분히 나와야 함')
+})
+
+test('비밀: 처음엔 가려져 있고, 전용 이벤트나 깊은 유대로 알게 된다', () => {
+  const g = make()
+  const first = g.snapshot().relations.filter((r) => r.fixed)
+  assert.ok(first.every((r) => r.person.hasSecret && r.person.secret === null))
+  while (!g.over && g.day < 25 * 365) g.advance()
+  const known = g.snapshot().relations.filter((r) => r.person.secret)
+  assert.ok(known.length > 0)
+  assert.ok(known.every((r) => !r.person.secret.includes('{me}')), '자리표시자가 남지 않음')
+})
+
+test('질문 빈도: 일상 이벤트는 한 턴에 많아야 한 번만 묻는다', () => {
+  const special = new Set(load('events.json').events.filter((e) => e.npc || e.ask || (e.hook ?? 'contact') !== 'contact').map((e) => e.id))
+  const g = make({ interactive: true, mode: 'slow', cfg: { CONTACT_ASK_TURN_CHANCE: 1 } })
+  for (let t = 0; t < 300 && !g.over; t++) {
+    g.advance()
+    let everyday = 0
+    while (g.snapshot().pending) {
+      const p = g.snapshot().pending
+      if (p.type === 'event' && !special.has(p.eventId)) everyday++
+      g.choose(p.choices[0].id)
+    }
+    assert.ok(everyday <= 1, `한 턴에 일상 질문 ${everyday}번`)
+  }
 })

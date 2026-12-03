@@ -10,7 +10,19 @@
           <p class="sheet__meta">{{ person.look }}</p>
         </div>
       </header>
+      <p v-if="person.tagline" class="sheet__tagline">{{ person.tagline }}</p>
       <p v-if="person.bio" class="sheet__bio">{{ person.bio }}</p>
+      <blockquote v-if="person.speech" class="sheet__speech">“{{ person.speech }}”</blockquote>
+      <dl v-if="person.likes && person.likes.length" class="sheet__likes">
+        <div><dt>좋아하는 것</dt><dd>{{ person.likes.join(', ') }}</dd></div>
+        <div v-if="person.dislikes.length"><dt>싫어하는 것</dt><dd>{{ person.dislikes.join(', ') }}</dd></div>
+      </dl>
+      <div v-if="person.hasSecret" class="sheet__secret" :class="{ 'is-known': person.secret }">
+        <span class="sheet__secret-h">비밀</span>
+        <p v-if="person.secret">{{ person.secret }}</p>
+        <p v-else class="sheet__secret-lock">아직 모른다. 더 가까워지면 알게 될지도.</p>
+      </div>
+      <p v-if="person.twin" class="note">{{ person.identical ? '일란성 ' : '' }}쌍둥이: {{ person.twin }}</p>
       <p v-if="person.quest" class="note">영생의 길 {{ person.quest.stage }}/{{ person.quest.total }}단계</p>
       <p v-if="person.conv" class="note">전환 의식 {{ person.conv.stage }}/{{ person.conv.total }}단계</p>
 

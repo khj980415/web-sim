@@ -12,12 +12,13 @@ const OPS = {
   lt: (a, b) => a < b,
   eq: (a, b) => a === b,
 }
-const COND_KEYS = ['short', 'bond', 'peak', 'mood', 'romance', 'noPartner']
+// npc: 상대 주요 인물 id(npcs.json), kids: 함께 사는 어린 자녀 수, married: 주인공에게 배우자가 있는가, age: 주인공 나이, immortal: 주인공이 영생인가
+const COND_KEYS = ['short', 'bond', 'peak', 'mood', 'romance', 'noPartner', 'npc', 'kids', 'married', 'age', 'immortal']
 const FLAG_RE = /^flag:[A-Za-z0-9_]+$/   // "flag:promised": true  → 관계에 promised 표식이 있는가
 const NAME_RE = /^[A-Za-z0-9_]+$/
 const RULES = ['similar', 'higher', 'min']
 const MILESTONE_EFFECTS = ['marry']
-export const HOOKS = ['contact', 'marry', 'birth', 'independent', 'estranged', 'reconciled', 'meet', 'parted', 'adopt', 'confessed', 'proposed']
+export const HOOKS = ['contact', 'marry', 'birth', 'independent', 'estranged', 'reconciled', 'meet', 'parted', 'adopt', 'confessed', 'proposed', 'twins']
 // stage: 관계 단계를 바꾼다 (lover/spouse/friend/estranged). contact: 그 사람과 일상 이벤트를 N번 더 겪는다. resent: 상대의 앙금 ±
 const EFFECT_KEYS = ['short', 'bond', 'setFlag', 'clearFlag', 'next', 'afterDays', 'stage', 'contact', 'resent']
 const STAGE_EFFECT = ['friend', 'lover', 'spouse', 'estranged']
@@ -153,6 +154,8 @@ export function validateEvents(data, { axes, stages }) {
     }
     if (e.minStage !== undefined && !stages.includes(e.minStage)) errs.push(`${w}: 알 수 없는 minStage "${e.minStage}" (사용 가능: ${stages.join(', ')})`)
     if (e.weight !== undefined && !(isNum(e.weight) && e.weight > 0)) errs.push(`${w}: weight는 0보다 큰 숫자여야 합니다`)
+    if (e.npc !== undefined && (typeof e.npc !== 'string' || !NAME_RE.test(e.npc))) errs.push(`${w}: npc는 npcs.json의 id(영문/숫자/_)여야 합니다`)
+    for (const k of ['once', 'ask']) if (e[k] !== undefined && typeof e[k] !== 'boolean') errs.push(`${w}: ${k}는 true/false여야 합니다`)
     checkText(e.text, `${w}.text`, errs, named, acc)
     W(e.when, `${w}.when`)
     checkEffects(e.effects, `${w}.effects`, errs, acc)
@@ -254,7 +257,9 @@ export function validateNpcs(data, { axes, stages }) {
     if (n.gender !== 'F' && n.gender !== 'M') errs.push(`${w}: gender는 F 또는 M`)
     if (!(Number.isInteger(n.age) && n.age >= 0 && n.age <= 120)) errs.push(`${w}: age는 0~120 정수`)
     if (typeof n.romance !== 'boolean') errs.push(`${w}: romance는 true/false`)
-    if (n.bio !== undefined && typeof n.bio !== 'string') errs.push(`${w}: bio는 문자열`)
+    for (const k of ['bio', 'tagline', 'speech', 'secret']) if (n[k] !== undefined && typeof n[k] !== 'string') errs.push(`${w}: ${k}는 문자열`)
+    for (const k of ['likes', 'dislikes']) if (n[k] !== undefined && (!Array.isArray(n[k]) || n[k].some((x) => typeof x !== 'string'))) errs.push(`${w}: ${k}는 문자열 배열`)
+    if (n.arrive !== undefined && n.arrive !== 'start' && n.arrive !== 'later') errs.push(`${w}: arrive는 start 또는 later`)
     if (!Array.isArray(n.hair) || n.hair.length !== 2 || n.hair.some((h) => !HAIR_IDS.includes(h))) errs.push(`${w}: hair는 [${HAIR_IDS.join('|')}] 두 개`)
     if (!Array.isArray(n.eye) || n.eye.length !== 2 || n.eye.some((h) => !EYE_IDS.includes(h))) errs.push(`${w}: eye는 [${EYE_IDS.join('|')}] 두 개`)
     if (!(isNum(n.skin) && n.skin >= 0 && n.skin <= 1)) errs.push(`${w}: skin은 0~1 숫자`)
@@ -279,6 +284,7 @@ function checkChance(c, where, errs) {
   for (const k of ['min', 'max']) if (c[k] !== undefined && !(isNum(c[k]) && c[k] >= 0 && c[k] <= 1)) errs.push(`${where}.${k}: 0~1 숫자`)
 }
 const SPECIAL_ACTIONS = ['questStart', 'convertStart']
+const isTextish = (t) => typeof t === 'string' || (Array.isArray(t) && t.length > 0 && t.every((x) => typeof x === 'string'))
 export function validateActions(data, { axes, stages }) {
   const errs = []
   if (!data || !Array.isArray(data.person) || !Array.isArray(data.parenting)) throw new Error('actions.json: person, parenting 배열이 필요합니다')
@@ -299,7 +305,7 @@ export function validateActions(data, { axes, stages }) {
     checkChance(a.chance, `${w}.chance`, errs)
     for (const r of ['success', 'fail']) {
       if (a[r] === undefined) continue
-      if (a[r].text !== undefined && typeof a[r].text !== 'string') errs.push(`${w}.${r}.text: 문자열`)
+      if (a[r].text !== undefined && !isTextish(a[r].text)) errs.push(`${w}.${r}.text: 문자열 또는 문자열 배열(하나를 무작위로 씀)`)
       checkEffects(a[r].effects, `${w}.${r}.effects`, errs, acc)
     }
     if (!a.special && !a.success) errs.push(`${w}: success가 필요합니다`)
@@ -316,7 +322,7 @@ export function validateActions(data, { axes, stages }) {
       if (!(Number.isInteger(v) && v !== 0 && Math.abs(v) <= 3)) errs.push(`${w}.traits.${ax}: -3~3 정수(0 제외)`)
     }
     if (a.minAge !== undefined && !(isNum(a.minAge) && a.minAge >= 0)) errs.push(`${w}.minAge: 0 이상의 숫자`)
-    if (a.text !== undefined && typeof a.text !== 'string') errs.push(`${w}.text: 문자열`)
+    if (a.text !== undefined && !isTextish(a.text)) errs.push(`${w}.text: 문자열 또는 문자열 배열(하나를 무작위로 씀)`)
   })
   fail('actions.json', errs)
   return data

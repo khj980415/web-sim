@@ -201,6 +201,14 @@ button { cursor: pointer; }
 
 // ---------- 인물 시트 추가 ----------
 .sheet__bio { font: 400 16px/1.7 var(--serif); margin-bottom: 8px; }
+.sheet__tagline { font-weight: 600; color: var(--accent); margin-bottom: 6px; }
+.sheet__speech { margin: 4px 0 10px; padding: 8px 14px; border-left: 3px solid var(--accent); background: var(--surface-2); border-radius: 0 10px 10px 0; font: italic 400 15px/1.6 var(--serif); color: var(--ink-soft); }
+.sheet__likes { display: grid; gap: 4px; margin: 0 0 10px; font-size: 13px;
+  div { display: grid; grid-template-columns: 84px 1fr; gap: 10px; } dt { color: var(--ink-faint); } dd { margin: 0; } }
+.sheet__secret { margin-bottom: 10px; padding: 10px 14px; border-radius: 10px; background: var(--surface-2); font-size: 14px; line-height: 1.6;
+  &-h { display: block; font-size: 12px; font-weight: 600; color: var(--ink-faint); margin-bottom: 2px; }
+  &-lock { color: var(--ink-faint); }
+  &.is-known { box-shadow: inset 0 0 0 1px var(--love); .sheet__secret-h { color: var(--love); } } }
 .sheet__result { margin-top: 10px; padding: 10px 14px; border-radius: 10px; font: 400 15px/1.6 var(--serif); background: var(--surface-2);
   &.is-good { box-shadow: inset 3px 0 0 var(--good); } &.is-bad { box-shadow: inset 3px 0 0 var(--bad); } }
 
