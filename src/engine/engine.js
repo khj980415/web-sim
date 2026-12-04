@@ -39,6 +39,7 @@ const CFG = {
   FERTILE_MAX: 50,
   CONTACT_BUDGET_PER_30D: 12,      // 한 달에 사람을 만날 수 있는 총 횟수. 곁에 사람이 많으면 한 사람당 만나는 횟수가 줄어든다
   ADOPT_CHANCE_PER_30D: 0.01,       // 아이를 낳을 수 없는 부부(동성, 가임 나이 밖)가 아이를 입양할 확률
+  ADOPT_PLAN_MUL: 3,               // 입양을 알아보기로 정한 뒤(adoptPlan 표식)의 입양 확률 배수
   ADOPT_MAX_AGE: 60,               // 입양을 생각하는 부모의 나이 상한 (영생자는 멈춘 나이 기준)
   NPC_LOG_KEEP: 40,                // 가족이 아닌 사람의 생애 기록은 최근 N개만 남긴다 (저장 크기 관리)
   SIBLING_MIN_AGE: 6,              // 막내가 이 나이가 되어야 다음 아이를 가질 수 있다 (손이 많이 가는 시기에는 한 명씩)
@@ -247,7 +248,7 @@ function pickEvent(r) {
   const si = STAGE_IDX[r.stage]
   const ctx = relCtx(r)
   const pool = EVENTS.filter((e) => (e.hook ?? 'contact') === 'contact' && !e.chainOnly && eligible(e, r, ctx) &&
-    si >= STAGE_IDX[e.minStage ?? 'stranger'])
+    si >= STAGE_IDX[e.minStage ?? 'stranger'] && si <= STAGE_IDX[e.maxStage ?? 'spouse'])
   const weights = pool.map((e) =>
     (e.weight ?? 1) * (e.base < 0 ? CFG.NEG_WEIGHT : 1) * (recentEv.includes(e.id) ? 0.1 : 1) *
     clamp(e.base > 0 ? 1 - CFG.DIRECTOR * tone : 1 + CFG.DIRECTOR * tone, 0.3, 2.5))
@@ -296,10 +297,13 @@ function relCtx(r) {
   const common = {
     noPartner: !partnerRel(), married: !!player.married, kids: residentMinors().length, age: ageOf(player), immortal: !!player.immortal,
     money: player.money ?? 0, employed: !!player.job, job: player.job?.id ?? null, perf: player.job?.perf ?? 0,
+    questOpen: !!player.unlocks?.quest,
   }
+  const pr = r ?? partnerRel()
+  common.sameSex = !!pr && other(pr).gender === player.gender
   return r
-    ? { ...common, short: r.short, bond: r.bond, peak: r.peak, mood: r.short, romance: r.romance, flags: r.flags, resent: r.resent?.[other(r).id] ?? 0, npc: other(r).npcId ?? null }
-    : { ...common, short: 0, bond: 0, peak: 0, mood: 0, romance: false, flags: {}, npc: null }
+    ? { ...common, stage: r.stage, short: r.short, bond: r.bond, peak: r.peak, mood: r.short, romance: r.romance, flags: r.flags, resent: r.resent?.[other(r).id] ?? 0, npc: other(r).npcId ?? null }
+    : { ...common, stage: null, short: 0, bond: 0, peak: 0, mood: 0, romance: false, flags: {}, npc: null }
 }
 function pickWeighted(list, weightOf) {
   const ws = list.map(weightOf)
@@ -312,6 +316,7 @@ function applyEffects(effects, r) {
   for (const e of effects ?? []) {
     if (e.money !== undefined && ECO) player.money = Math.round((player.money ?? 0) + e.money)
     if (e.perf !== undefined && player.job) player.job.perf = clamp(player.job.perf + e.perf, -10, 30)
+    if (e.unlock) unlock(e.unlock)
     if (!r) continue
     if (e.short !== undefined) r.short = clamp(r.short + e.short, -100, 100)
     if (e.bond !== undefined) r.bond = clamp(r.bond + e.bond, 0, 100)
@@ -652,6 +657,16 @@ function resolveChain(key, target, choiceId) {
   } else say(`📜 ${who}: 이번에는 잘 되지 않았다. 다시 때를 기다린다`)
 }
 
+// 영생의 길은 처음부터 보이지 않는다. 이벤트의 unlock 효과(단서)를 얻어야 '찾아 나서기'가 생긴다.
+function unlock(what) {
+  player.unlocks ??= {}
+  if (player.unlocks[what]) return
+  player.unlocks[what] = true
+  if (what === 'quest') {
+    say(`📜 늙지 않는 사람들에 대한 단서를 얻었다`, '늙지 않는 사람들에 대한 단서를 얻었다. 마음만 먹으면 그 길을 찾아 나설 수 있다.', { kind: 'quest', notable: true })
+    note(player, 'quest', '영생의 단서를 얻음')
+  }
+}
 function startQuest() {
   player.quest = { stage: 0, days: 0 }
   say(`📜 ${player.name}이(가) 영생의 길을 찾기 시작했다`)
@@ -670,7 +685,7 @@ function startConvert(B) {
 function questStep() {
   if (!player.immortal) {
     if (!player.quest) {
-      if (!interactive && ageOf(player) >= QUEST.minAge && chance(perTurnAnnual(CFG.QUEST_START_PER_YEAR))) startQuest()
+      if (!interactive && player.unlocks?.quest && ageOf(player) >= QUEST.minAge && chance(perTurnAnnual(CFG.QUEST_START_PER_YEAR))) startQuest()
       return
     }
     return chainTick('quest', player)
@@ -693,7 +708,9 @@ function pregnancyStep() {
   // 임신은 여성이 하고, 배우자가 이성일 때만 가능. 그렇지 않은 부부는 입양으로 가족을 꾸릴 수 있다
   const bearers = player.gender === B.gender ? [] : [player, B].filter((p) => p.gender === 'F' && ageOf(p) >= CFG.FERTILE_MIN && ageOf(p) <= CFG.FERTILE_MAX)
   if (!bearers.length) {
-    if (Math.max(ageOf(player), ageOf(B)) <= CFG.ADOPT_MAX_AGE && chance(perTurn(CFG.ADOPT_CHANCE_PER_30D))) adopt(r, B)
+    // 입양을 알아보기로 한 부부(adoptPlan 표식)는 훨씬 빨리 아이를 맞이한다
+    const k = r.flags.adoptPlan ? CFG.ADOPT_PLAN_MUL : 1
+    if (Math.max(ageOf(player), ageOf(B)) <= CFG.ADOPT_MAX_AGE && chance(perTurn(CFG.ADOPT_CHANCE_PER_30D * k))) { delete r.flags.adoptPlan; adopt(r, B) }
     return
   }
   if (!chance(perTurn(CFG.PREGNANCY_CHANCE_PER_30D))) return
@@ -1106,9 +1123,9 @@ function selfActions() {
   const out = []
   for (const a of ACT.self ?? []) {
     if (a.special === 'questStart') {
-      if (player.immortal || player.quest) continue
-      const reason = noTimeReason() ?? (ageOf(player) < QUEST.minAge ? `${QUEST.minAge}세부터 할 수 있어요` : null)
-      out.push({ id: a.id, label: a.label, ok: !reason, reason })
+      if (player.immortal || player.quest || !player.unlocks?.quest) continue
+      const reason = ageOf(player) < QUEST.minAge ? `${QUEST.minAge}세가 되면 떠날 수 있어요 (지금 ${ageOf(player)}세)` : noTimeReason()
+      out.push({ id: a.id, label: a.label, ok: !reason, reason, desc: a.desc ?? null, special: true })
     }
   }
   return out

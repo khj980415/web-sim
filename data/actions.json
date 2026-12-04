@@ -6,7 +6,7 @@
     "chance": "성공 확률. 숫자(0~1)이거나 { base, per: { bond|mood|peak|resent: 1당 더하는 값 }, min, max }. mood = 최근 분위기, resent = 상대의 앙금.",
     "success / fail": "결과 글(text)과 효과(effects). 효과는 events.json과 같고 추가로 stage(관계 단계 바꾸기: friend/lover/spouse/estranged), contact(일상 이벤트 N번), resent(상대 앙금 ±).",
     "special": "글만 데이터에 있고 동작은 엔진이 하는 행동. questStart = 영생의 길 찾기 시작, convertStart = 배우자 영생 전환 의식 시작.",
-    "self": "나 자신에게 하는 행동.",
+    "self": "나 자신에게 하는 행동. 영생의 길(questStart)은 이벤트의 unlock: \"quest\" 효과로 단서를 얻어야 보인다. desc = 화면에 보이는 설명.",
     "parenting": "양육 대상 아이에게 하는 행동. traits = 성격 축 변화(-3~3), 한 축마다 60% 확률로 적용. minAge = 이 나이부터 가능.",
     "text": "직접 채워 넣는 글 자리. {name} = 상대, {me} = 주인공, {child} = 아이.",
     "cost": "드는 돈(economy.json 단위). 돈이 모자라면 할 수 없다.",
@@ -24,8 +24,7 @@
         "stranger",
         "acquaintance",
         "friend",
-        "lover",
-        "spouse"
+        "lover"
       ],
       "chance": 1,
       "success": {
@@ -84,6 +83,199 @@
         ]
       },
       "cost": 3
+    },
+    {
+      "id": "dinner",
+      "label": "같이 저녁 차리기",
+      "stages": [
+        "spouse"
+      ],
+      "chance": 1,
+      "success": {
+        "text": [
+          "{name}이(가) 양파를 썰고 나는 국을 끓였다. 간을 보던 {name}이(가) 엄지를 들었다.",
+          "냉장고를 털어 정체불명의 볶음밥을 만들었다. {name}이(가) 두 그릇을 비웠다.",
+          "\"오늘 뭐 먹지?\" 같은 질문을 삼십 분째 주고받다가 결국 라면을 끓였다. 그것도 좋았다."
+        ],
+        "effects": [
+          {
+            "contact": 1
+          },
+          {
+            "short": 2
+          },
+          {
+            "bond": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "chores",
+      "label": "집안일 대신 해 두기",
+      "stages": [
+        "spouse"
+      ],
+      "cooldownDays": 20,
+      "chance": {
+        "base": 0.8,
+        "per": {
+          "mood": 0.004
+        },
+        "min": 0.5,
+        "max": 0.98
+      },
+      "success": {
+        "text": [
+          "{name}이(가) 퇴근해 보니 빨래가 다 개어져 있었다. 말없이 내 어깨를 두 번 두드렸다.",
+          "미뤄 둔 화장실 청소를 몰래 해 뒀다. {name}이(가) 화장실 문을 열고 \"누구세요?\" 했다."
+        ],
+        "effects": [
+          {
+            "short": 5
+          }
+        ]
+      },
+      "fail": {
+        "text": [
+          "{name}의 방식대로 정리해 둔 서랍을 내 방식대로 바꿔 버렸다. \"…고마운데, 원래대로 해 줄래?\""
+        ],
+        "effects": [
+          {
+            "short": -1
+          }
+        ]
+      }
+    },
+    {
+      "id": "date",
+      "label": "데이트 신청하기",
+      "stages": [
+        "lover",
+        "spouse"
+      ],
+      "cooldownDays": 30,
+      "cost": 8,
+      "chance": {
+        "base": 0.7,
+        "per": {
+          "mood": 0.005
+        },
+        "min": 0.35,
+        "max": 0.97
+      },
+      "success": {
+        "text": [
+          "\"오늘은 나가서 먹자.\" {name}와(과) 처음 같이 갔던 골목 식당에 갔다. 사장님이 우리를 알아봤다.",
+          "{name}와(과) 강가를 걷다가 노점에서 군밤을 샀다. 봉지 하나를 둘이 번갈아 들었다. 손이 따뜻했다.",
+          "영화를 보다가 {name}이(가) 먼저 울었다. 나오는 길에 서로 눈이 빨갛다고 놀렸다."
+        ],
+        "effects": [
+          {
+            "short": 7
+          },
+          {
+            "bond": 2
+          }
+        ]
+      },
+      "fail": {
+        "text": [
+          "예약한 식당이 하필 오늘 휴무였다. 편의점 앞 의자에서 컵라면을 먹었다. {name}이(가) 조금 실망한 눈치다."
+        ],
+        "effects": [
+          {
+            "short": -1
+          }
+        ]
+      }
+    },
+    {
+      "id": "heart_talk",
+      "label": "속마음 털어놓기",
+      "stages": [
+        "lover",
+        "spouse"
+      ],
+      "cooldownDays": 60,
+      "chance": {
+        "base": 0.45,
+        "per": {
+          "bond": 0.006
+        },
+        "min": 0.3,
+        "max": 0.95
+      },
+      "success": {
+        "text": [
+          "불을 끄고 누워 오래 묵혀 둔 이야기를 꺼냈다. {name}이(가) 끝까지 듣고 내 손을 찾아 잡았다.",
+          "\"사실 요즘 좀 힘들었어.\" 말하고 나니 {name}이(가) \"알고 있었어. 말해 줘서 고마워.\" 했다."
+        ],
+        "effects": [
+          {
+            "bond": 3
+          },
+          {
+            "short": 3
+          }
+        ]
+      },
+      "fail": {
+        "text": [
+          "말을 꺼냈는데 {name}이(가) 휴대폰을 보며 건성으로 대답했다. 괜히 말했나 싶다."
+        ],
+        "effects": [
+          {
+            "short": -3
+          }
+        ]
+      }
+    },
+    {
+      "id": "adopt_talk",
+      "label": "입양 이야기 꺼내기",
+      "stages": [
+        "spouse"
+      ],
+      "when": {
+        "sameSex": true,
+        "flag:adoptPlan": false
+      },
+      "chance": {
+        "base": 0.55,
+        "per": {
+          "bond": 0.006
+        },
+        "min": 0.3,
+        "max": 0.95
+      },
+      "success": {
+        "text": [
+          "\"우리 아이를 데려와 키우면 어떨까.\" {name}이(가) 한참 말이 없다가 고개를 끄덕였다. 다음 주에 입양 기관에 상담을 가기로 했다.",
+          "입양 기관 안내서를 식탁에 올려 두었다. 다음 날 아침, 안내서 귀퉁이마다 {name}의 메모가 빼곡했다."
+        ],
+        "effects": [
+          {
+            "setFlag": "adoptPlan"
+          },
+          {
+            "short": 4
+          },
+          {
+            "bond": 2
+          }
+        ]
+      },
+      "fail": {
+        "text": [
+          "\"아직은… 자신이 없어.\" {name}이(가) 조심스럽게 말했다. 조금 더 시간을 두기로 했다."
+        ],
+        "effects": [
+          {
+            "short": -1
+          }
+        ]
+      }
     },
     {
       "id": "confess",
@@ -258,7 +450,8 @@
     {
       "id": "quest",
       "label": "영생의 길 찾아 나서기",
-      "special": "questStart"
+      "special": "questStart",
+      "desc": "늙지 않는 사람들의 단서를 따라 떠나는 긴 여정. 몇 년이 걸리고, 중간에 길을 잃을 수도 있다."
     }
   ],
   "parenting": [

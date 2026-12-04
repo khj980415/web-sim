@@ -187,6 +187,12 @@ button { cursor: pointer; }
   &:disabled { opacity: .5; cursor: default; }
   &__sub { font-size: 11px; font-weight: 400; color: var(--ink-faint); } }
 .note--warn { color: var(--bad); }
+.quest-card { border: 1px solid var(--accent); border-radius: 12px; padding: 12px 14px; background: var(--accent-soft); display: grid; gap: 6px;
+  &__h { font-weight: 600; font-size: 14px; color: var(--accent); }
+  &__desc { font-size: 12px; color: var(--ink-soft); line-height: 1.5; }
+  &__lock { font-size: 12px; color: var(--ink-soft); padding: 6px 10px; border-radius: 8px; background: var(--surface); }
+  &__go { justify-self: start; }
+  &.is-locked { border-style: dashed; border-color: var(--line, var(--ink-faint)); background: var(--surface-2); .quest-card__h { color: var(--ink); } } }
 
 // ---------- 양육 ----------
 .kids { display: flex; flex-wrap: wrap; gap: 4px; }

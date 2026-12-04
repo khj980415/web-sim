@@ -16,7 +16,8 @@
     "npc": "주요 인물 전용 이벤트. npcs.json의 id를 쓰면 그 사람에게만 나온다. 전용 이벤트의 선택지는 한 턴에 몇 번이든 플레이어에게 묻는다.",
     "once": "true면 관계마다 한 번만 나온다 (첫 장면, 비밀, 고백 같은 이야기 장면).",
     "ask": "true면 일상 이벤트라도 항상 플레이어에게 묻는다. 기본은 한 턴에 일상 이벤트 선택 1번만 묻고 나머지는 주인공 성격대로 자동으로 고른다.",
-    "work": "hook work: 일터 사건. 일터 주인(주요 인물)이 있으면 {name}이 그 사람이고, 그 사람 전용(npc) 사건이 먼저 나온다. {job}=일터 이름. hook life: 상대 없는 생활·돈 사건. hook broke: 통장이 마이너스가 된 순간."
+    "work": "hook work: 일터 사건. 일터 주인(주요 인물)이 있으면 {name}이 그 사람이고, 그 사람 전용(npc) 사건이 먼저 나온다. {job}=일터 이름. hook life: 상대 없는 생활·돈 사건. hook broke: 통장이 마이너스가 된 순간.",
+    "maxStage": "이 단계까지만 나온다 (minStage의 반대). 따로 사는 사이를 전제한 글은 lover까지로 막는다."
   },
   "conditions": {
     "troubled": {
@@ -40,6 +41,12 @@
       "rule": "similar",
       "text": [
         {
+          "when": {
+            "stage": "spouse"
+          },
+          "text": "저녁 설거지를 하며 {name}와(과) 오늘 있었던 일을 주고받았다. 별 얘기 아닌데 둘 다 접시를 든 채 한참 웃었다."
+        },
+        {
           "when": "devoted",
           "text": "{name}와(과) 마루에 앉아 시간 가는 줄 모르고 떠들었다. 해가 진 줄도 몰랐다."
         },
@@ -57,6 +64,12 @@
       ],
       "rule": "similar",
       "text": [
+        {
+          "when": {
+            "stage": "spouse"
+          },
+          "text": "주말 점심, {name}이(가) 내 그릇에 반찬을 슬쩍 덜어 줬다. 같이 산 지 오래라 말 안 해도 내 입맛을 안다."
+        },
         {
           "when": {
             "bond": {
@@ -124,7 +137,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "friend"
     },
     {
       "id": "market_day",
@@ -215,7 +229,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "festival",
@@ -332,7 +347,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "gift",
@@ -651,7 +667,8 @@
       ],
       "rule": "similar",
       "minStage": "friend",
-      "text": "잠이 안 온다는 {name}의 연락에 밖으로 나갔다. 아무도 없는 새벽 거리를 둘이서 걸었다."
+      "text": "잠이 안 온다는 {name}의 연락에 밖으로 나갔다. 아무도 없는 새벽 거리를 둘이서 걸었다.",
+      "maxStage": "lover"
     },
     {
       "id": "quiet_night",
@@ -749,7 +766,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "stargazing",
@@ -820,7 +838,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "heart_flutter",
@@ -1161,7 +1180,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "meet_family",
@@ -1229,7 +1249,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "jealousy",
@@ -1373,8 +1394,44 @@
           "eq": 0
         }
       },
-      "text": "자기 전 {name}이(가) 천장을 보며 물었다. \"우리, 아이 생기면 어떨 것 같아?\"",
+      "text": [
+        {
+          "when": {
+            "sameSex": true
+          },
+          "text": "자기 전 {name}이(가) 천장을 보며 물었다. \"우리도… 아이 키워 볼까? 우리한테 와 줄 아이가 어딘가 있을 것 같아.\""
+        },
+        {
+          "text": "자기 전 {name}이(가) 천장을 보며 물었다. \"우리, 아이 생기면 어떨 것 같아?\""
+        }
+      ],
       "choices": [
+        {
+          "id": "adopt",
+          "when": {
+            "sameSex": true,
+            "flag:adoptPlan": false
+          },
+          "text": "\"입양 기관에 한번 가 보자.\" 다음 날 아침, {name}이(가) 벌써 상담 예약을 해 두었다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.6
+            },
+            {
+              "axis": "친밀욕구",
+              "per": 0.4
+            }
+          ],
+          "effects": [
+            {
+              "setFlag": "adoptPlan"
+            },
+            {
+              "short": 3
+            }
+          ]
+        },
         {
           "id": "dream",
           "text": "아이 이름 후보를 하나씩 대다가 둘 다 잠들었다.",
@@ -1667,7 +1724,8 @@
       ],
       "rule": "min",
       "minStage": "acquaintance",
-      "text": "{name}이(가) 눈을 피한 채 인사만 하고 지나갔다. 내가 뭘 잘못했나."
+      "text": "{name}이(가) 눈을 피한 채 인사만 하고 지나갔다. 내가 뭘 잘못했나.",
+      "maxStage": "lover"
     },
     {
       "id": "secret_spilled",
@@ -1714,7 +1772,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "hardship",
@@ -1761,7 +1820,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "betrayal",
@@ -2743,7 +2803,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "haram_secret",
@@ -3035,7 +3096,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "isol_secret",
@@ -3332,7 +3394,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "narae_secret",
@@ -3587,7 +3650,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "theo_secret",
@@ -3870,7 +3934,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "mira_secret",
@@ -4141,7 +4206,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "hakim_secret",
@@ -4399,7 +4465,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "aiko_secret",
@@ -4672,7 +4739,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "elio_secret",
@@ -4921,7 +4989,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "greta_secret",
@@ -5083,7 +5152,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "omar_secret",
@@ -5245,7 +5315,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "leon_secret",
@@ -5492,7 +5563,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "yuha_secret",
@@ -5744,7 +5816,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "sion_secret",
@@ -5996,7 +6069,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "vera_secret",
@@ -6239,7 +6313,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "lucian_secret",
@@ -6491,7 +6566,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "sophia_secret",
@@ -6743,7 +6819,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "jin_secret",
@@ -6995,7 +7072,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "dana_secret",
@@ -7211,7 +7289,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "borrow_money",
@@ -7288,7 +7367,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "loan_repaid",
@@ -7388,7 +7468,8 @@
             }
           ]
         }
-      ]
+      ],
+      "maxStage": "lover"
     },
     {
       "id": "w_praise",
@@ -8653,6 +8734,501 @@
           "effects": [
             {
               "money": 20
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "spouse_sick",
+      "base": 5,
+      "axes": [
+        "다정함"
+      ],
+      "rule": "higher",
+      "minStage": "spouse",
+      "text": "아침에 일어나 보니 {name}이(가) 이불을 둘둘 만 채 끙끙 앓고 있다. 이마가 뜨겁다. \"나 괜찮아… 출근해.\"",
+      "choices": [
+        {
+          "id": "stay",
+          "text": "하루 쉬겠다고 연락하고 곁에 있었다. 죽을 쑤고, 물수건을 갈고, 잠든 얼굴을 한참 봤다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.8
+            }
+          ],
+          "effects": [
+            {
+              "short": 4
+            },
+            {
+              "perf": -1
+            }
+          ]
+        },
+        {
+          "id": "porridge",
+          "text": "새벽같이 죽을 끓여 머리맡에 두고 출근했다. 점심때 '다 먹었어' 하는 사진이 왔다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.5
+            }
+          ],
+          "effects": [
+            {
+              "short": 3
+            }
+          ]
+        },
+        {
+          "id": "pharmacy",
+          "text": "약만 챙겨 주고 나왔다. 저녁에 돌아오니 {name}이(가) 서운한 눈치다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": -0.4
+            }
+          ],
+          "effects": [
+            {
+              "short": -1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "spouse_night",
+      "base": 6,
+      "axes": [
+        "친밀욕구"
+      ],
+      "rule": "similar",
+      "minStage": "spouse",
+      "text": "잠이 안 와 뒤척이는데 옆에서 {name}도 눈을 뜨고 있었다. \"너도 못 자?\"",
+      "choices": [
+        {
+          "id": "walk",
+          "text": "슬리퍼를 끌고 둘이 동네를 한 바퀴 돌았다. 편의점 불빛 아래서 아이스크림을 나눠 먹었다.",
+          "weightBy": [
+            {
+              "axis": "호기심",
+              "per": 0.5
+            }
+          ],
+          "effects": [
+            {
+              "short": 3
+            }
+          ]
+        },
+        {
+          "id": "talk",
+          "text": "불도 안 켜고 천장을 보며 이야기했다. 연애할 때 얘기가 나와서 둘 다 킥킥 웃었다.",
+          "weightBy": [
+            {
+              "axis": "친밀욕구",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "short": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "spouse_sulk",
+      "base": -5,
+      "axes": [
+        "다정함"
+      ],
+      "rule": "min",
+      "minStage": "spouse",
+      "text": "{name}이(가) 아침 인사도 대충 하고 먼저 나갔다. 식탁에 내 몫의 커피가 없다. 어젯밤 일 때문인가.",
+      "choices": [
+        {
+          "id": "note",
+          "text": "냉장고에 '미안해. 저녁에 얘기해' 쪽지를 붙여 뒀다. 저녁에 보니 밑에 '나도'라고 적혀 있었다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "short": 3
+            }
+          ]
+        },
+        {
+          "id": "wait",
+          "text": "나도 모른 척했다. 그날 저녁은 유난히 조용했다.",
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": -0.4
+            }
+          ],
+          "effects": [
+            {
+              "short": -2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "spouse_hardship",
+      "base": -12,
+      "axes": [
+        "안정성"
+      ],
+      "rule": "min",
+      "minStage": "spouse",
+      "weight": 0.2,
+      "text": "힘든 시기가 왔다. 한집에 살면서도 하루에 몇 마디 나누지 않는다. 각자 지쳐서 서로를 챙길 여유가 없다.",
+      "choices": [
+        {
+          "id": "hold_on",
+          "text": "\"하루에 한 끼는 같이 먹자.\" 그 약속 하나로 버텼다.",
+          "weightBy": [
+            {
+              "axis": "친밀욕구",
+              "per": 0.6
+            },
+            {
+              "axis": "계획성",
+              "per": 0.4
+            }
+          ],
+          "effects": [
+            {
+              "short": 3
+            }
+          ]
+        },
+        {
+          "id": "space",
+          "text": "서로 건드리지 않기로 했다. 집이 조금 넓게 느껴졌다.",
+          "weightBy": [
+            {
+              "axis": "친밀욕구",
+              "per": -0.5
+            }
+          ],
+          "effects": [
+            {
+              "short": -2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wedding_anniv",
+      "base": 4,
+      "axes": [
+        "계획성"
+      ],
+      "rule": "similar",
+      "minStage": "spouse",
+      "weight": 0.5,
+      "text": "달력에 동그라미가 쳐져 있다. 오늘은 {name}와(과)의 결혼기념일이다.",
+      "choices": [
+        {
+          "id": "dinner",
+          "text": "결혼식 날 먹었던 음식을 그대로 다시 주문했다. {name}이(가) 그걸 기억하냐며 놀랐다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.8
+            }
+          ],
+          "effects": [
+            {
+              "short": 4
+            },
+            {
+              "money": -6
+            }
+          ]
+        },
+        {
+          "id": "album",
+          "text": "결혼식 사진첩을 꺼내 같이 넘겨 봤다. 둘 다 그때보다 지금이 더 편해 보였다.",
+          "weightBy": [
+            {
+              "axis": "친밀욕구",
+              "per": 0.5
+            }
+          ],
+          "effects": [
+            {
+              "short": 3
+            }
+          ]
+        },
+        {
+          "id": "forgot",
+          "text": "{name}이(가) 준비한 케이크를 보고서야 알았다. 결혼하고도 이러면 안 되는데.",
+          "weight": 0.5,
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": -0.8
+            }
+          ],
+          "effects": [
+            {
+              "short": -6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "spouse_birthday",
+      "base": 4,
+      "axes": [
+        "다정함"
+      ],
+      "rule": "higher",
+      "minStage": "spouse",
+      "weight": 0.5,
+      "text": "오늘은 {name}의 생일이다. {name}은(는) 아침부터 모른 척하는 중이다.",
+      "choices": [
+        {
+          "id": "breakfast",
+          "text": "{name}보다 일찍 일어나 미역국을 끓였다. 조금 짰지만 {name}이(가) 두 그릇 먹었다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.7
+            }
+          ],
+          "effects": [
+            {
+              "short": 4
+            }
+          ]
+        },
+        {
+          "id": "gift",
+          "text": "몇 달 전 {name}이(가) 지나가듯 갖고 싶다던 것을 사 두었다. 포장을 뜯던 손이 멈췄다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "short": 5
+            },
+            {
+              "money": -8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "chores_fight",
+      "base": -4,
+      "axes": [
+        "계획성"
+      ],
+      "rule": "similar",
+      "minStage": "spouse",
+      "text": "싱크대에 쌓인 그릇을 두고 {name}와(과) 눈치 싸움이 사흘째다. 오늘은 누가 할 차례였더라.",
+      "choices": [
+        {
+          "id": "do_it",
+          "text": "말없이 고무장갑을 꼈다. 뒤에서 {name}이(가) 수건을 들고 그릇을 받았다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "short": 3
+            }
+          ]
+        },
+        {
+          "id": "chart",
+          "text": "냉장고에 집안일 당번표를 붙였다. {name}이(가) 웃으면서 자기 칸에 하트를 그렸다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.7
+            }
+          ],
+          "effects": [
+            {
+              "short": 2
+            }
+          ]
+        },
+        {
+          "id": "standoff",
+          "text": "끝까지 버텼다. 결국 그릇은 더 쌓였고, 말도 줄었다.",
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": -0.4
+            }
+          ],
+          "effects": [
+            {
+              "short": -3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "adopt_wait",
+      "base": 3,
+      "axes": [
+        "안정성"
+      ],
+      "rule": "similar",
+      "minStage": "spouse",
+      "weight": 1.5,
+      "when": {
+        "flag:adoptPlan": true
+      },
+      "text": "입양 기관에서 서류가 한 묶음 더 왔다. {name}이(가) 식탁에 펼쳐 놓고 빈칸을 하나씩 채우고 있다.",
+      "choices": [
+        {
+          "id": "help",
+          "text": "옆에 앉아 같이 썼다. '아이에게 하고 싶은 말' 칸에서 둘 다 오래 펜을 멈췄다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "short": 3
+            }
+          ]
+        },
+        {
+          "id": "room",
+          "text": "서류는 {name}에게 맡기고 나는 빈방 벽지를 골랐다. 아직 누가 올지도 모르는데.",
+          "weightBy": [
+            {
+              "axis": "호기심",
+              "per": 0.5
+            }
+          ],
+          "effects": [
+            {
+              "short": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "l_strange_diary",
+      "hook": "life",
+      "weight": 0.5,
+      "when": {
+        "questOpen": false,
+        "immortal": false,
+        "age": {
+          "gte": 20
+        }
+      },
+      "text": "헌책방 구석에서 표지가 떨어진 일기장을 샀다. 첫 장의 날짜는 백 년도 더 전인데, 마지막 장에는 이렇게 적혀 있다. '오늘도 거울 속의 나는 스물아홉이다.'",
+      "choices": [
+        {
+          "id": "follow",
+          "text": "밤새 끝까지 읽었다. 여백마다 지명과 약도가 있다. 누군가의 장난이라기엔 너무 정확하다.",
+          "weightBy": [
+            {
+              "axis": "호기심",
+              "per": 0.8
+            }
+          ],
+          "effects": [
+            {
+              "unlock": "quest"
+            }
+          ]
+        },
+        {
+          "id": "close",
+          "text": "누군가의 소설이겠지. 책장에 꽂아 두고 잊었다.",
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": 0.5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "old_legend",
+      "base": 3,
+      "axes": [
+        "호기심"
+      ],
+      "rule": "similar",
+      "minStage": "friend",
+      "weight": 0.4,
+      "when": {
+        "questOpen": false,
+        "immortal": false,
+        "bond": {
+          "gte": 30
+        }
+      },
+      "text": "{name}이(가) 어릴 적 할머니에게 들었다며 이야기를 꺼냈다. 북쪽 숲 너머 등대 마을에 나이를 먹지 않는 사람들이 산다는 것이다.",
+      "choices": [
+        {
+          "id": "ask",
+          "text": "자세히 물었다. {name}이(가) 기억을 더듬어 할머니가 그려 준 지도를 냅킨에 따라 그렸다.",
+          "weightBy": [
+            {
+              "axis": "호기심",
+              "per": 0.8
+            }
+          ],
+          "effects": [
+            {
+              "unlock": "quest"
+            },
+            {
+              "short": 2
+            }
+          ]
+        },
+        {
+          "id": "laugh",
+          "text": "\"그런 게 어딨어.\" 같이 웃고 넘겼다.",
+          "weightBy": [
+            {
+              "axis": "안정성",
+              "per": 0.5
+            }
+          ],
+          "effects": [
+            {
+              "short": 1
             }
           ]
         }

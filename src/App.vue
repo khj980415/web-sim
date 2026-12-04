@@ -16,10 +16,11 @@
       </section>
       <p v-if="snap.pregnant" class="note">새로운 소식을 기다리고 있어요.</p>
       <p v-if="snap.player.quest" class="note">영생의 길 {{ snap.player.quest.stage }}/{{ snap.player.quest.total }}단계를 걷는 중</p>
-      <div v-if="snap.selfActions.length" class="acts">
-        <button v-for="a in snap.selfActions" :key="a.id" class="act" type="button" :disabled="!a.ok || !!snap.pending" :title="a.reason || ''" @click="doAct(a.id, snap.player.id)">
-          <span>{{ a.label }}</span><span v-if="a.reason" class="act__sub">{{ a.reason }}</span>
-        </button>
+      <div v-for="a in snap.selfActions" :key="a.id" class="quest-card" :class="{ 'is-locked': !a.ok }">
+        <p class="quest-card__h">📜 {{ a.label }}</p>
+        <p v-if="a.desc" class="quest-card__desc">{{ a.desc }}</p>
+        <p v-if="a.reason" class="quest-card__lock" role="note">{{ a.reason }}</p>
+        <button v-else class="btn btn--accent quest-card__go" type="button" :disabled="!!snap.pending" @click="doAct(a.id, snap.player.id)">떠나기</button>
       </div>
 
       <section class="block" aria-labelledby="h-time">
