@@ -134,7 +134,12 @@ test('고백 성공은 연인이 되고, 청혼 성공은 배우자가 된다 (s
 })
 
 test('영생의 길: 직접 시작하고, 단계마다 방법을 고르는 결정이 나온다', () => {
-  const g = make({ interactive: true })
+  const g0 = make({ interactive: true })
+  assert.ok(!g0.snapshot().selfActions.some((a) => a.id === 'quest'), '단서가 없으면 영생의 길은 보이지 않음')
+  // 단서(unlock)를 얻은 상태로 만든다
+  const st = g0.exportState()
+  st.people.find((p) => p.id === st.playerId).unlocks = { quest: true }
+  const g = make({ interactive: true }); g.importState(st)
   assert.ok(g.snapshot().selfActions.find((a) => a.id === 'quest' && !a.ok), '나이가 어리면 아직 못 함')
   let seen = null
   for (let i = 0; i < 2000 && !g.over && !seen; i++) {

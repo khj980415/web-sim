@@ -14,7 +14,8 @@ const OPS = {
 }
 // npc: 상대 주요 인물 id(npcs.json), kids: 함께 사는 어린 자녀 수, married: 주인공에게 배우자가 있는가, age: 주인공 나이, immortal: 주인공이 영생인가
 // money: 주인공의 돈, employed: 일하는 중인가, job: 직업 id(economy.json), perf: 직장 평판
-const COND_KEYS = ['short', 'bond', 'peak', 'mood', 'romance', 'noPartner', 'npc', 'kids', 'married', 'age', 'immortal', 'money', 'employed', 'job', 'perf']
+// stage: 상대와의 관계 단계(문자열), sameSex: 상대(상대가 없으면 배우자)가 주인공과 같은 성별인가, questOpen: 영생의 길 단서를 얻었는가
+const COND_KEYS = ['short', 'bond', 'peak', 'mood', 'romance', 'noPartner', 'npc', 'kids', 'married', 'age', 'immortal', 'money', 'employed', 'job', 'perf', 'stage', 'sameSex', 'questOpen']
 const FLAG_RE = /^flag:[A-Za-z0-9_]+$/   // "flag:promised": true  → 관계에 promised 표식이 있는가
 const NAME_RE = /^[A-Za-z0-9_]+$/
 const RULES = ['similar', 'higher', 'min']
@@ -22,7 +23,8 @@ const MILESTONE_EFFECTS = ['marry']
 export const HOOKS = ['contact', 'marry', 'birth', 'independent', 'estranged', 'reconciled', 'meet', 'parted', 'adopt', 'confessed', 'proposed', 'twins', 'work', 'life', 'broke']
 // stage: 관계 단계를 바꾼다 (lover/spouse/friend/estranged). contact: 그 사람과 일상 이벤트를 N번 더 겪는다. resent: 상대의 앙금 ±
 // money: 주인공의 돈 ±, perf: 직장 평판 ± (승진에 쓰임)
-const EFFECT_KEYS = ['short', 'bond', 'setFlag', 'clearFlag', 'next', 'afterDays', 'stage', 'contact', 'resent', 'money', 'perf']
+const EFFECT_KEYS = ['short', 'bond', 'setFlag', 'clearFlag', 'next', 'afterDays', 'stage', 'contact', 'resent', 'money', 'perf', 'unlock']
+const UNLOCKS = ['quest']   // unlock 효과로 열 수 있는 것: quest = 영생의 길 찾아 나서기
 const STAGE_EFFECT = ['friend', 'lover', 'spouse', 'estranged']
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 
@@ -98,6 +100,7 @@ function checkEffects(effects, where, errs, acc) {
       if (!EFFECT_KEYS.includes(k)) { errs.push(`${w}: 알 수 없는 효과 "${k}" (사용 가능: ${EFFECT_KEYS.join(', ')})`); continue }
       if (['short', 'bond', 'resent', 'money', 'perf'].includes(k)) { if (!isNum(v)) errs.push(`${w}.${k}: 숫자여야 합니다`) }
       else if (k === 'contact') { if (!(Number.isInteger(v) && v >= 1 && v <= 5)) errs.push(`${w}.contact: 1~5 정수여야 합니다`) }
+      else if (k === 'unlock') { if (!UNLOCKS.includes(v)) errs.push(`${w}.unlock: ${UNLOCKS.join(', ')} 중 하나여야 합니다`) }
       else if (k === 'stage') { if (!STAGE_EFFECT.includes(v)) errs.push(`${w}.stage: ${STAGE_EFFECT.join(', ')} 중 하나여야 합니다`) }
       else if (k === 'afterDays') {
         if (!(isNum(v) && v >= 0)) errs.push(`${w}.afterDays: 0 이상의 숫자여야 합니다`)
@@ -155,6 +158,8 @@ export function validateEvents(data, { axes, stages }) {
       if (!RULES.includes(e.rule)) errs.push(`${w}: rule은 ${RULES.join(' / ')} 중 하나여야 합니다 (현재: ${e.rule})`)
     }
     if (e.minStage !== undefined && !stages.includes(e.minStage)) errs.push(`${w}: 알 수 없는 minStage "${e.minStage}" (사용 가능: ${stages.join(', ')})`)
+    if (e.maxStage !== undefined && !stages.includes(e.maxStage)) errs.push(`${w}: 알 수 없는 maxStage "${e.maxStage}" (사용 가능: ${stages.join(', ')})`)
+    if (e.minStage !== undefined && e.maxStage !== undefined && stages.indexOf(e.minStage) > stages.indexOf(e.maxStage)) errs.push(`${w}: minStage가 maxStage보다 뒤 단계입니다`)
     if (e.weight !== undefined && !(isNum(e.weight) && e.weight > 0)) errs.push(`${w}: weight는 0보다 큰 숫자여야 합니다`)
     if (e.npc !== undefined && (typeof e.npc !== 'string' || !NAME_RE.test(e.npc))) errs.push(`${w}: npc는 npcs.json의 id(영문/숫자/_)여야 합니다`)
     for (const k of ['once', 'ask']) if (e[k] !== undefined && typeof e[k] !== 'boolean') errs.push(`${w}: ${k}는 true/false여야 합니다`)
