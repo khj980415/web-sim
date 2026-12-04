@@ -2,48 +2,491 @@
   "schema": 1,
   "_doc": {
     "relationStages": "관계 단계가 바뀌는 조건. 마일스톤 달성 → 상태 변화 → 이후 이벤트 풀이 바뀌는 구조.",
-    "transitions": "from 단계에서 when 조건을 만족하면 to 단계로 (chancePer30d가 있으면 30일 기준 확률로). effect: marry = 배우자 이력에 기록.",
+    "transitions": "from 단계에서 when 조건을 만족하면 to 단계로 (chancePer30d가 있으면 30일 기준 확률로). hook이 있으면 바로 바뀌지 않고 상대가 먼저 다가오는 이벤트(그 hook의 선택지)가 나온다. 선택지 효과의 stage로 단계가 바뀐다. effect: marry = 배우자 이력에 기록 (hook이 있을 때는 stage: spouse 효과가 처리).",
     "when 키": "bond(장기 유대), mood(이번 턴 분위기), short, peak, romance(연애 가능 여부), noPartner(현재 연인/배우자가 없음).",
     "cooling": "싸우지 않고도 서서히 식는 경우. 조건을 만족하면 to 단계로 내려간다.",
     "breakup": "단절 조건: peak가 minPeak 이상이었고 bond가 max(floor, peak × ratio) 밑으로 떨어지면 관계가 끊긴다.",
     "immortality": "영생은 chains.quest를 끝까지 완료해야만 얻는다. 영생자는 chains.convert로 배우자를 전환시킬 수 있다.",
     "slots": "gen1 = 주인공 + 배우자, gen2 = 1세대의 직계 자녀. 2세대가 가득 차면 선천 영생은 태어나지 않는다.",
-    "chain": "steps를 차례로 통과. 단계마다 minDays 이후부터 30일 기준 chance 확률로 통과하고, 못 하면 setbackPerYear 확률로 한 단계 후퇴. modifier는 성격 축에 따른 성공 확률 보정(min ~ min+span).",
-    "text": "직접 채워 넣는 글 자리."
+    "chain": "steps를 차례로 통과. 단계마다 minDays가 지나면 결정(choices)이 나오고, 고른 방법에 따라 chance × chanceMul 확률로 통과한다. 실패하면 setbackOnFail × setbackMul 확률로 한 단계 물러나고, retryDays 뒤에 다시 시도. abandon: true인 선택지는 길을 그만둔다. modifier는 성격 축에 따른 성공 확률 보정(min ~ min+span). 자동 시뮬레이션은 weightBy로 고른다.",
+    "text": "직접 채워 넣는 글 자리.",
+    "social": "새 인물이 나타나고 떠나는 규칙. maxActive = 곁에 동시에 있을 수 있는 사람 수(배우자/연인 포함), meetPer30d = 30일 기준 새 인물을 만날 기본 확률(사교성이 높을수록, 곁에 사람이 적을수록 더 자주. 상한에 가까워질수록 줄어듦), names = 새 인물 이름 후보, childNames = 아이 이름 후보, drift = 단계별로 멀어져 떠날 확률(minDays: 알고 지낸 지 최소 며칠 뒤부터, when: 조건).",
+    "decisions": "시뮬레이션이 플레이어에게 묻는 결정의 글. childImmortal = 성인이 된 아이를 영생으로 전환할지, familySplit = 갈라설 때 아이를 누가 키울지. {child}, {name} 사용 가능."
+  },
+  "social": {
+    "maxActive": 14,
+    "meetPer30d": 0.5,
+    "names": [
+      "윤슬",
+      "가온",
+      "다솜",
+      "로운",
+      "한결",
+      "지안",
+      "이든",
+      "해솔",
+      "온유",
+      "도담",
+      "별하",
+      "누리",
+      "서진",
+      "미르",
+      "하율",
+      "루아",
+      "세아",
+      "루카",
+      "마테오",
+      "노아",
+      "레오",
+      "카이",
+      "일리야",
+      "요나스",
+      "라비",
+      "미카",
+      "소렌",
+      "아드리안",
+      "니코",
+      "에밀",
+      "사샤",
+      "타오",
+      "이네스",
+      "레일라",
+      "프레야",
+      "아마라",
+      "셀린",
+      "하나",
+      "소라",
+      "노르",
+      "엘라",
+      "클로이",
+      "마야",
+      "리나",
+      "율리아",
+      "나디아",
+      "에바",
+      "아샤",
+      "파리사",
+      "잉그리드",
+      "로사",
+      "메이",
+      "린",
+      "카밀라",
+      "조이",
+      "베아",
+      "올가",
+      "자라",
+      "니나",
+      "아니카"
+    ],
+    "drift": [
+      {
+        "stage": "stranger",
+        "minDays": 180,
+        "chancePer30d": 0.1,
+        "when": {
+          "bond": {
+            "lt": 8
+          }
+        }
+      },
+      {
+        "stage": "acquaintance",
+        "minDays": 365,
+        "chancePer30d": 0.04,
+        "when": {
+          "bond": {
+            "lt": 16
+          }
+        }
+      },
+      {
+        "stage": "friend",
+        "minDays": 730,
+        "chancePer30d": 0.01,
+        "when": {
+          "bond": {
+            "lt": 30
+          }
+        }
+      },
+      {
+        "stage": "estranged",
+        "minDays": 1095,
+        "chancePer30d": 0.03
+      }
+    ],
+    "childNames": [
+      "서윤",
+      "하준",
+      "지아",
+      "라온",
+      "소율",
+      "시우",
+      "오웬",
+      "릴리",
+      "에단",
+      "이브",
+      "아론",
+      "루시",
+      "펠릭스",
+      "노엘",
+      "헤이즐",
+      "마일로",
+      "스텔라",
+      "주노",
+      "아이라",
+      "레비",
+      "올리브",
+      "제이드",
+      "케이",
+      "로완",
+      "이리스",
+      "티모",
+      "유키",
+      "하루",
+      "메이블",
+      "실라스",
+      "아델",
+      "핀",
+      "비비안",
+      "오리온",
+      "세라",
+      "다니엘",
+      "미아",
+      "루벤",
+      "아스트리드",
+      "에코"
+    ]
   },
   "relationStages": {
     "transitions": [
-      { "from": "stranger", "to": "acquaintance", "when": { "bond": { "gte": 8 } } },
-      { "from": "acquaintance", "to": "friend", "when": { "bond": { "gte": 22 } } },
-      { "from": "friend", "to": "lover", "when": { "romance": true, "bond": { "gte": 48 }, "mood": { "gt": 3 }, "noPartner": true }, "chancePer30d": 0.25 },
-      { "from": "lover", "to": "spouse", "when": { "bond": { "gte": 72 }, "mood": { "gt": 0 } }, "chancePer30d": 0.2, "effect": "marry" }
+      {
+        "from": "stranger",
+        "to": "acquaintance",
+        "when": {
+          "bond": {
+            "gte": 8
+          }
+        }
+      },
+      {
+        "from": "acquaintance",
+        "to": "friend",
+        "when": {
+          "bond": {
+            "gte": 22
+          }
+        }
+      },
+      {
+        "from": "friend",
+        "to": "lover",
+        "when": {
+          "romance": true,
+          "bond": {
+            "gte": 42
+          },
+          "mood": {
+            "gt": 3
+          },
+          "noPartner": true
+        },
+        "chancePer30d": 0.12,
+        "hook": "confessed"
+      },
+      {
+        "from": "lover",
+        "to": "spouse",
+        "when": {
+          "bond": {
+            "gte": 68
+          },
+          "mood": {
+            "gt": 0
+          }
+        },
+        "chancePer30d": 0.08,
+        "hook": "proposed"
+      }
     ],
     "cooling": [
-      { "from": "lover", "to": "friend", "when": { "bond": { "lt": 36 } } }
+      {
+        "from": "lover",
+        "to": "friend",
+        "when": {
+          "bond": {
+            "lt": 32
+          }
+        }
+      }
     ],
-    "breakup": { "minPeak": 15, "ratio": 0.45, "floor": 4 }
+    "breakup": {
+      "minPeak": 15,
+      "ratio": 0.45,
+      "floor": 4
+    }
   },
   "immortality": {
-    "slots": { "gen1": 2, "gen2": 4 },
+    "slots": {
+      "gen1": 2,
+      "gen2": 4
+    },
     "innateChance": 0.02,
     "chains": {
       "quest": {
         "minAge": 25,
         "setbackPerYear": 0.08,
-        "modifier": { "axes": ["호기심", "계획성"], "min": 0.7, "span": 0.6 },
+        "modifier": {
+          "axes": [
+            "호기심",
+            "계획성"
+          ],
+          "min": 0.7,
+          "span": 0.6
+        },
         "steps": [
-          { "id": "trace", "minDays": 120, "chance": 0.5, "text": "" },
-          { "id": "trial1", "minDays": 180, "chance": 0.35, "text": "" },
-          { "id": "trial2", "minDays": 365, "chance": 0.25, "text": "" },
-          { "id": "rite", "minDays": 180, "chance": 0.4, "text": "" }
-        ]
+          {
+            "id": "trace",
+            "minDays": 120,
+            "chance": 0.5,
+            "text": "도서관 지하 서고, 아무도 빌려 가지 않은 가죽 장정 일기를 찾았다. 백 년 전 누군가가 '늙지 않는 길'을 찾아 떠났던 기록이다. 마지막 장에는 이 마을 뒷산의 지도가 그려져 있다.",
+            "choices": [
+              {
+                "id": "bold",
+                "text": "지도를 들고 바로 뒷산으로 향한다.",
+                "chanceMul": 1.35,
+                "setbackMul": 1.8,
+                "weightBy": [
+                  {
+                    "axis": "호기심",
+                    "per": 0.8
+                  }
+                ]
+              },
+              {
+                "id": "careful",
+                "text": "일기를 끝까지 해독하고, 장비부터 챙긴다.",
+                "chanceMul": 0.9,
+                "setbackMul": 0.4,
+                "weightBy": [
+                  {
+                    "axis": "계획성",
+                    "per": 0.8
+                  }
+                ]
+              },
+              {
+                "id": "quit",
+                "text": "일기를 덮는다. 이건 내 길이 아니다.",
+                "abandon": true,
+                "weight": 0.15
+              }
+            ]
+          },
+          {
+            "id": "trial1",
+            "minDays": 180,
+            "chance": 0.35,
+            "text": "뒷산 동굴 깊은 곳, 이끼 낀 돌문에 글이 새겨져 있다. '가장 아끼는 기억 하나를 두고 가라.' 문 앞에 서자 오래된 기억들이 하나씩 떠오른다.",
+            "choices": [
+              {
+                "id": "bold",
+                "text": "망설이지 않고 손을 문에 댄다. 무엇이 사라지든.",
+                "chanceMul": 1.35,
+                "setbackMul": 1.8,
+                "weightBy": [
+                  {
+                    "axis": "호기심",
+                    "per": 0.8
+                  }
+                ]
+              },
+              {
+                "id": "careful",
+                "text": "어떤 기억을 내려놓을지 며칠 밤을 고민하고 다시 온다.",
+                "chanceMul": 0.9,
+                "setbackMul": 0.4,
+                "weightBy": [
+                  {
+                    "axis": "계획성",
+                    "per": 0.8
+                  }
+                ]
+              },
+              {
+                "id": "quit",
+                "text": "기억을 잃을 바엔 늙는 게 낫다. 돌아선다.",
+                "abandon": true,
+                "weight": 0.15
+              }
+            ]
+          },
+          {
+            "id": "trial2",
+            "minDays": 365,
+            "chance": 0.25,
+            "text": "두 번째 문 너머는 시간이 멈춘 숲이다. 떨어지던 낙엽이 공중에 떠 있다. 숲 한가운데서 나와 똑같이 생긴 누군가가 묻는다. \"영원히 혼자 남을 각오는 됐어?\"",
+            "choices": [
+              {
+                "id": "bold",
+                "text": "\"됐어.\" 그림자를 지나쳐 걷는다.",
+                "chanceMul": 1.35,
+                "setbackMul": 1.8,
+                "weightBy": [
+                  {
+                    "axis": "호기심",
+                    "per": 0.8
+                  }
+                ]
+              },
+              {
+                "id": "careful",
+                "text": "대답하기 전에, 내 곁의 사람들을 하나씩 떠올려 본다.",
+                "chanceMul": 0.9,
+                "setbackMul": 0.4,
+                "weightBy": [
+                  {
+                    "axis": "계획성",
+                    "per": 0.8
+                  }
+                ]
+              },
+              {
+                "id": "quit",
+                "text": "\"…아니.\" 숲을 빠져나온다.",
+                "abandon": true,
+                "weight": 0.15
+              }
+            ]
+          },
+          {
+            "id": "rite",
+            "minDays": 180,
+            "chance": 0.4,
+            "text": "마지막 제단. 달이 가장 높이 뜨는 밤, 잔 하나가 놓여 있다. 이걸 마시면 시간이 멈춘다. 다시는 되돌릴 수 없다. 그레타 할머니가 말했던 그 문 앞이다.",
+            "choices": [
+              {
+                "id": "bold",
+                "text": "잔을 들어 단숨에 비운다.",
+                "chanceMul": 1.35,
+                "setbackMul": 1.8,
+                "weightBy": [
+                  {
+                    "axis": "호기심",
+                    "per": 0.8
+                  }
+                ]
+              },
+              {
+                "id": "careful",
+                "text": "달이 완전히 찰 때까지, 하룻밤 더 기다린다.",
+                "chanceMul": 0.9,
+                "setbackMul": 0.4,
+                "weightBy": [
+                  {
+                    "axis": "계획성",
+                    "per": 0.8
+                  }
+                ]
+              },
+              {
+                "id": "quit",
+                "text": "잔을 내려놓는다. 할머니처럼, 나도 돌아서기로 한다.",
+                "abandon": true,
+                "weight": 0.15
+              }
+            ]
+          }
+        ],
+        "retryDays": 90,
+        "setbackOnFail": 0.3
       },
       "convert": {
         "setbackPerYear": 0.08,
         "steps": [
-          { "id": "prepare", "minDays": 90, "chance": 0.5, "text": "" },
-          { "id": "rite", "minDays": 180, "chance": 0.35, "text": "" }
-        ]
+          {
+            "id": "prepare",
+            "minDays": 90,
+            "chance": 0.5,
+            "text": "{name}에게 모든 걸 털어놨다. 멈춘 시간, 그리고 함께 갈 수 있는 길. {name}이(가) 오래 생각하더니 내 손을 잡았다. 의식을 준비할 재료를 모아야 한다.",
+            "choices": [
+              {
+                "id": "together",
+                "text": "\"같이 가자.\" 다음 보름달까지 모든 걸 준비한다.",
+                "chanceMul": 1.2,
+                "setbackMul": 1.2,
+                "weightBy": [
+                  {
+                    "axis": "친밀욕구",
+                    "per": 0.6
+                  }
+                ]
+              },
+              {
+                "id": "slow",
+                "text": "\"천천히 하자. 네가 정말 원할 때.\"",
+                "chanceMul": 0.85,
+                "setbackMul": 0.4
+              },
+              {
+                "id": "stop",
+                "text": "\"아니, 없던 일로 하자.\" {name}에게 이 짐을 지울 수 없다.",
+                "abandon": true,
+                "weight": 0.1
+              }
+            ]
+          },
+          {
+            "id": "rite",
+            "minDays": 180,
+            "chance": 0.35,
+            "text": "{name}와(과) 함께 제단 앞에 섰다. 잔은 하나, 마시는 사람도 하나. {name}의 손이 조금 떨린다. \"후회 안 할 거지?\"",
+            "choices": [
+              {
+                "id": "together",
+                "text": "{name}의 손을 꼭 잡고, 끝까지 곁에 있는다.",
+                "chanceMul": 1.2,
+                "setbackMul": 1.2,
+                "weightBy": [
+                  {
+                    "axis": "친밀욕구",
+                    "per": 0.6
+                  }
+                ]
+              },
+              {
+                "id": "slow",
+                "text": "\"오늘 아니어도 돼.\" 한 번 더 기다리자고 한다.",
+                "chanceMul": 0.85,
+                "setbackMul": 0.4
+              },
+              {
+                "id": "stop",
+                "text": "잔을 빼앗아 내려놓는다. 지금 이대로의 {name}을(를) 사랑하기로 한다.",
+                "abandon": true,
+                "weight": 0.1
+              }
+            ]
+          }
+        ],
+        "retryDays": 90,
+        "setbackOnFail": 0.25
+      }
+    }
+  },
+  "decisions": {
+    "childImmortal": {
+      "text": "{child}이(가) 어느덧 어른이 되었다. 나는 늙지 않고, {child}은(는) 이제 늙어 갈 것이다. 함께 시간을 멈추자고 말할까, 아니면 자기만의 삶으로 보내 줄까?",
+      "choices": {
+        "convert": "\"곁에 있어 줄래?\" 영생의 길로 함께 가자고 한다",
+        "release": "\"네 삶을 살아.\" 웃으며 보내 준다"
+      }
+    },
+    "familySplit": {
+      "text": "{name}와(과)의 길이 여기서 갈라졌다. 짐을 싸는 소리가 들리는 방에서 아이가 둘을 번갈아 본다.",
+      "choices": {
+        "keep": "\"아이는 내가 키울게.\"",
+        "send": "\"{name}이(가) 데려가는 게 아이한테 나을 거야.\""
       }
     }
   }

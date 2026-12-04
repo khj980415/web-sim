@@ -1,10 +1,10 @@
 <template>
   <li class="tree__item">
     <button class="tree__person" type="button" :class="{ 'is-gone': node.status === 'deceased' || node.status === 'departed' }" @click="$emit('open', node.id)">
-      <PersonAvatar :avatar="node.avatar" :size="40" :label="''" bg="var(--paper-2)" />
+      <PersonAvatar :avatar="node.avatar" :size="32" bg="var(--surface-2)" />
       <span class="tree__text">
         <strong>{{ node.name }}</strong>
-        <span>{{ node.age }}세 · {{ node.statusKo }}<template v-if="node.immortal"> · 영생</template></span>
+        <span>{{ node.age }}세, {{ node.statusKo }}<template v-if="node.immortal">, 영생</template></span>
       </span>
     </button>
     <ul v-if="node.children.length" class="tree__list">

@@ -1,8 +1,9 @@
-import { matches, pickText, validateEvents, validateMilestones } from './game-data.js'
+import { matches, pickText, validateEvents, validateMilestones, validateNpcs, validateActions, validateEconomy } from './game-data.js'
 
 // engine.js — 생애 시뮬레이션 엔진 (관계 · 유전 · 가계도)
 // Node(CLI)와 브라우저(Vue/Phaser)에서 모두 쓰도록 파일 읽기, DOM, console에 의존하지 않는다.
-//   const game = createGame({ events, milestones, seed, mode, playerGender, playerName, interactive, onLog })
+//   const game = createGame({ events, milestones, npcs, actions, seed, mode, playerGender, playerName, interactive, onLog })
+//   game.act(행동id, 대상id)  플레이어 행동 (안부, 선물, 고백, 청혼, 화해, 양육, 영생의 길 …)
 //   game.advance()   한 턴을 진행한다 (interactive이고 선택이 대기 중이면 { blocked: true })
 //   game.choose(id)  대기 중인 선택지를 고른다
 //   game.snapshot()  화면에 그릴 수 있는 현재 상태 (순수 JSON)
@@ -26,7 +27,9 @@ const CFG = {
   INHERIT_CHANCE: 0.5,             // 성격 축 하나가 부모를 닮을 확률
   MUTATION: 0.02,                  // 외모 돌연변이 확률
   PREGNANCY_DAYS: 270,
-  PREGNANCY_CHANCE_PER_30D: 0.10,
+  PREGNANCY_CHANCE_PER_30D: 0.07,
+  TWIN_CHANCE: 0.04,               // 임신이 쌍둥이일 확률 (그중 IDENTICAL_TWIN_SHARE는 일란성: 같은 성별·같은 외모)
+  IDENTICAL_TWIN_SHARE: 1 / 3,
   ADULT_AGE: 18,
   CHILD_IMMORTAL_CHANCE: 0.6,      // (시뮬레이션용) 성인이 된 아이를 전환시킬 확률. 실제 게임에서는 플레이어의 선택
   PLAYER_GENDER: playerGender,                       // 'F' 또는 'M'
@@ -34,7 +37,19 @@ const CFG = {
   CONVERT_START_PER_YEAR: 0.3,     // (시뮬레이션용) 영생자가 배우자 전환 의식을 시작할 연간 확률
   FERTILE_MIN: 19,                 // 임신 가능 나이 (영생자도 노화가 멈춘 나이가 이 범위면 계속 임신 가능)
   FERTILE_MAX: 50,
+  CONTACT_BUDGET_PER_30D: 12,      // 한 달에 사람을 만날 수 있는 총 횟수. 곁에 사람이 많으면 한 사람당 만나는 횟수가 줄어든다
+  ADOPT_CHANCE_PER_30D: 0.01,       // 아이를 낳을 수 없는 부부(동성, 가임 나이 밖)가 아이를 입양할 확률
+  ADOPT_MAX_AGE: 60,               // 입양을 생각하는 부모의 나이 상한 (영생자는 멈춘 나이 기준)
+  NPC_LOG_KEEP: 40,                // 가족이 아닌 사람의 생애 기록은 최근 N개만 남긴다 (저장 크기 관리)
+  SIBLING_MIN_AGE: 6,              // 막내가 이 나이가 되어야 다음 아이를 가질 수 있다 (손이 많이 가는 시기에는 한 명씩)
+  NPC_ASK_COOLDOWN_DAYS: 180,      // 상대가 먼저 고백/청혼한 뒤 다시 묻기까지
+  CHILD_DRIFT_PER_30D: { auto: 0.5, interactive: 0.2 },
+  CONTACT_ASK_TURN_CHANCE: 0.35,   // 일상 이벤트의 선택을 플레이어에게 묻는 턴의 비율 (묻는 턴에도 한 번만).
+                                   // 나머지는 주인공 성격대로 골라 일기에 남긴다. 인물 전용·시점 이벤트는 항상 묻는다
+  ARRIVAL_CHANCE_PER_30D: 0.07,    // 나중에 찾아오는 주요 인물(arrive: later)이 한 명 도착할 확률
+  SECRET_BOND: 70,                 // 이 유대에 이르면 주요 인물의 비밀을 알게 된다 (전용 이벤트로 먼저 알 수도 있다)   // 아이 성격이 저절로 바뀌는 확률 (직접 키울 때는 양육 행동이 더 큰 몫)
 }
+Object.assign(CFG, opts.cfg ?? {})   // 테스트나 실험에서 숫자 몇 개만 바꿀 때 (예: { TWIN_CHANCE: 1 })
 let DT = CFG.MODES[MODE]
 if (!DT) throw new Error('mode는 fast 또는 slow')
 let curMode = MODE
@@ -48,6 +63,7 @@ function rand() {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 }
 const chance = (p) => rand() < p
+const oneOf = (t) => (Array.isArray(t) ? t[Math.floor(rand() * t.length)] : t)   // 글 후보 목록이면 하나를 고른다
 const pick = (arr) => arr[Math.floor(rand() * arr.length)]
 const randInt = (lo, hi) => lo + Math.floor(rand() * (hi - lo + 1))
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
@@ -56,7 +72,7 @@ const perTurnAnnual = (q) => 1 - Math.pow(1 - q, DT / 365)       // 연간 확�
 
 // ===================== 시간 / 로그 =====================
 let day = 0
-const fmt = () => `${Math.floor(day / 365) + 1}년차 ${Math.min(12, Math.floor((day % 365) / 30.42) + 1)}월`
+const fmt = () => `${Math.floor(day / 365) + 1}년째 ${Math.min(12, Math.floor((day % 365) / 30.42) + 1)}월`
 
 // "이솔와(과)" → "이솔과" 처럼 받침에 맞춰 조사를 고쳐 준다
 const hasBatchim = (ch) => { const c = ch.charCodeAt(0); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 !== 0 }
@@ -73,15 +89,15 @@ let logSeq = 0
 function emit(e) {
   const entry = { id: ++logSeq, day, when: fmt(), ...e }
   logs.push(entry)
-  if (logs.length > 3000) logs.shift()
+  if (logs.length > 2000) logs.shift()
   onLog?.(entry)
   return entry
 }
 // 화면용 문장: 앞의 이모지와 숫자가 든 괄호(디버그 수치)를 떼어 낸다
 const EMOJI_LEAD = /^[\p{Extended_Pictographic}\u200d\uFE0F\s]+/u
 const cleanUi = (m) => m.replace(EMOJI_LEAD, '').replace(/\s*\([^)]*\d[^)]*\)/g, '').trim()
-const KIND_BY_EMOJI = { '💬': 'relation', '🍂': 'cooled', '💔': 'loss', '🤝': 'reunion', '✨': 'immortal', '🧬': 'immortal', '📜': 'quest', '🤰': 'pregnancy', '👶': 'birth', '🍼': 'birth', '🚪': 'independent', '🧳': 'departed', '💍': 'married', '👨': 'family' }
-const GOOD_KINDS = new Set(['relation', 'reunion', 'immortal', 'pregnancy', 'birth', 'married'])
+const KIND_BY_EMOJI = { '🌱': 'meet', '🍃': 'parted', '💬': 'relation', '🍂': 'cooled', '💔': 'loss', '🤝': 'reunion', '✨': 'immortal', '🧬': 'immortal', '📜': 'quest', '🤰': 'pregnancy', '👶': 'birth', '🍼': 'birth', '🚪': 'independent', '🧳': 'departed', '💍': 'married', '👨': 'family' }
+const GOOD_KINDS = new Set(['meet', 'relation', 'reunion', 'immortal', 'pregnancy', 'birth', 'married'])
 const BAD_KINDS = new Set(['loss', 'cooled', 'departed', 'death'])
 const QUIET_KINDS = new Set(['quest', 'system'])
 function kindOf(m) {
@@ -97,7 +113,10 @@ function say(m, ui, extra = {}) {
     tone: GOOD_KINDS.has(kind) ? 'good' : BAD_KINDS.has(kind) ? 'bad' : 'calm', notable: !QUIET_KINDS.has(kind), ...extra,
   })
 }
-const note = (p, type, text) => p.log.push({ day, when: fmt(), type, text: fixJosa(text) })
+const note = (p, type, text) => {
+  p.log.push({ day, when: fmt(), type, text: fixJosa(text) })
+  if (p.status === 'npc' || p.status === 'departed') { if (p.log.length > CFG.NPC_LOG_KEEP) p.log.splice(0, p.log.length - CFG.NPC_LOG_KEEP) }
+}
 
 // ===================== 성격 =====================
 const AXES = ['사교성', '다정함', '계획성', '안정성', '호기심', '친밀욕구']
@@ -172,6 +191,7 @@ function makePerson(o) {
     genes: o.genes, traits: o.traits, inherited: o.inherited ?? null,
     gender: o.gender, innate: false, quest: null, conv: null, gen: o.gen ?? 1, parents: o.parents ?? [],
     status: o.status ?? 'npc', married: false, kids: 0, log: [], stageLabel: null,
+    ...(o.fixed ? { fixed: true, npcId: o.npcId, bio: o.bio ?? '' } : {}),
   }
   people.set(p.id, p)
   return p
@@ -180,7 +200,7 @@ function makePerson(o) {
 // ===================== 관계 =====================
 const STAGES = ['stranger', 'acquaintance', 'friend', 'lover', 'spouse']
 const STAGE_IDX = Object.fromEntries(STAGES.map((s, i) => [s, i]))
-const STAGE_KO = { stranger: '남남', acquaintance: '지인', friend: '친구', lover: '연인', spouse: '배우자', estranged: '단절', deceased: '사별' }
+const STAGE_KO = { stranger: '처음 만난 사이', acquaintance: '지인', friend: '친구', lover: '연인', spouse: '배우자', estranged: '단절', deceased: '사별', gone: '멀어짐' }
 const CONTACT_PER_30D = { stranger: 1.5, acquaintance: 2, friend: 2.5, lover: 3.5, spouse: 3.5 }
 
 // 이벤트와 마일스톤은 JSON 데이터에서 읽고, 불러오는 즉시 검증한다 (오타가 있으면 어디가 틀렸는지 알려 준다).
@@ -189,7 +209,21 @@ const EVENTS = ED.events
 const NAMED = ED.conditions                                   // 이름 붙인 조건 (events.json의 conditions)
 const EVENT_BY_ID = new Map(EVENTS.map((e) => [e.id, e]))
 const MS = validateMilestones(opts.milestones, { axes: AXES, stages: STAGES })
+const NPCS = opts.npcs ? validateNpcs(opts.npcs, { axes: AXES, stages: STAGES }).npcs : null
+const NPC_BY_ID = new Map((NPCS ?? []).map((n) => [n.id, n]))
+for (const e of EVENTS) if (e.npc && NPCS && !NPC_BY_ID.has(e.npc)) throw new Error(`events.json: ${e.id}의 npc "${e.npc}"는 npcs.json에 없는 인물입니다`)
+const ACT = opts.actions ? validateActions(opts.actions, { axes: AXES, stages: STAGES }) : { perTurn: { fast: 0, slow: 0 }, person: [], self: [], parenting: [] }
+const ECO = opts.economy ? validateEconomy(opts.economy, { axes: AXES }) : null   // 없으면 돈과 직업 없이 돌아간다
+const ITEM_BY_ID = new Map((ECO?.shop ?? []).map((it) => [it.id, it]))
+const JOB_BY_ID = new Map((ECO?.jobs ?? []).map((j) => [j.id, j]))
+if (ECO && NPCS) {
+  for (const j of ECO.jobs) if (j.npc && !NPC_BY_ID.has(j.npc)) throw new Error(`economy.json: 직업 ${j.id}의 npc "${j.npc}"는 npcs.json에 없는 인물입니다`)
+  for (const it of ECO.shop) for (const id of [...(it.loved ?? []), ...(it.hated ?? [])]) if (!NPC_BY_ID.has(id)) throw new Error(`economy.json: 물건 ${it.id}의 "${id}"는 npcs.json에 없는 인물입니다`)
+}
+for (const a of ACT.person) if (a.boost && ECO && !ITEM_BY_ID.has(a.boost.item)) throw new Error(`actions.json: ${a.id}.boost의 물건 "${a.boost.item}"이 economy.json 상점에 없습니다`)
+const DECISIONS = MS.decisions ?? {}
 const SLOTS = MS.immortality.slots
+const SOCIAL = MS.social ?? { maxActive: 3, meetPer30d: 0, names: [], drift: [] }   // social이 없으면 예전처럼 고정 인물만
 const fit = (rule, a, b) =>
   rule === 'similar' ? 1 - Math.abs(a - b) / 20 :
   rule === 'higher' ? (a + b + 20) / 40 :
@@ -202,6 +236,7 @@ function eventDelta(ev, A, B) {
   return ev.base * mult
 }
 
+const recentEv = []   // 최근에 나온 일상 이벤트 (같은 장면이 연달아 나오지 않게 가중치를 낮춘다)
 let tone = 0   // 최근 정서 곡선 (-1 힘든 시기 ~ +1 좋은 시기). 감독 로직이 이벤트 가중치를 조절한다.
 function pickEvent(r) {
   if (r.queued && day >= r.queued.due) {   // 이전 선택이 연결해 둔 다음 이벤트가 있고 때가 되었으면 먼저 나온다
@@ -211,20 +246,33 @@ function pickEvent(r) {
   }
   const si = STAGE_IDX[r.stage]
   const ctx = relCtx(r)
-  const pool = EVENTS.filter((e) => (e.hook ?? 'contact') === 'contact' && !e.chainOnly &&
-    si >= STAGE_IDX[e.minStage ?? 'stranger'] && matches(e.when, ctx, NAMED))
+  const pool = EVENTS.filter((e) => (e.hook ?? 'contact') === 'contact' && !e.chainOnly && eligible(e, r, ctx) &&
+    si >= STAGE_IDX[e.minStage ?? 'stranger'])
   const weights = pool.map((e) =>
-    (e.weight ?? 1) * (e.base < 0 ? CFG.NEG_WEIGHT : 1) *
+    (e.weight ?? 1) * (e.base < 0 ? CFG.NEG_WEIGHT : 1) * (recentEv.includes(e.id) ? 0.1 : 1) *
     clamp(e.base > 0 ? 1 - CFG.DIRECTOR * tone : 1 + CFG.DIRECTOR * tone, 0.3, 2.5))
   let t = rand() * weights.reduce((a, b) => a + b, 0)
   for (let i = 0; i < pool.length; i++) { t -= weights[i]; if (t <= 0) return pool[i] }
   return pool[pool.length - 1]
 }
 
+// 인물 전용(npc) 이벤트는 그 사람에게만, 한 번만(once) 이벤트는 관계마다 한 번만 나온다
+const eligible = (e, r, ctx) => (!e.npc || (r && other(r).npcId === e.npc)) && !(e.once && r?.seen?.[e.id]) && matches(e.when, ctx, NAMED)
+
 const rels = []
 let focusId = null                    // 플레이어가 "함께 시간을 보내기로" 정한 사람 (없으면 모두에게 고르게)
 const focusMul = (B) => (focusId == null ? 1 : B.id === focusId ? 1.8 : 0.6)
 const other = (r) => people.get(r.a === player.id ? r.b : r.a)
+// 시간 배분: 사람마다 만나고 싶은 횟수(단계·연인 유무·함께 보내기)를 구하고, 합이 예산을 넘으면 모두 같은 비율로 줄인다
+// 연인·배우자는 예산에서 먼저 챙기고, 나머지 사람들이 남은 시간을 나눠 쓴다
+const contactWant = (r, partner) => CONTACT_PER_30D[r.stage] * (partner && partner !== r ? 0.5 : 1) * focusMul(other(r))
+let contactScale = 1
+function planContacts() {
+  const partner = partnerRel()
+  const others = rels.filter((r) => r !== partner && CONTACT_PER_30D[r.stage] !== undefined).reduce((a, r) => a + contactWant(r, partner), 0)
+  const left = Math.max(CFG.CONTACT_BUDGET_PER_30D * 0.4, CFG.CONTACT_BUDGET_PER_30D - (partner ? contactWant(partner, partner) : 0))
+  contactScale = others > left ? left / others : 1
+}
 const partnerRel = () => rels.find((r) => r.stage === 'lover' || r.stage === 'spouse')
 // 두 사람의 전반적인 궁합 (0~1). 낮으면 시간이 지날수록 서서히 멀어진다.
 const HIGHER_AXES = ['다정함', '안정성']
@@ -232,22 +280,26 @@ function overallCompat(a, b) {
   const fs = AXES.map((ax) => fit(HIGHER_AXES.includes(ax) ? 'higher' : 'similar', a.traits[ax], b.traits[ax]))
   return fs.reduce((x, y) => x + y, 0) / fs.length
 }
-function makeRel(a, b) {
+function makeRel(a, b, o = {}) {
   const r = {
-    a: a.id, b: b.id, short: 0, bond: 0, peak: 0, stage: 'stranger', romance: chance(0.75), flags: {}, queued: null,
-    compat: overallCompat(a, b), resent: { [a.id]: 0, [b.id]: 0 },
+    a: a.id, b: b.id, since: day, short: 0, bond: 0, peak: 0, stage: 'stranger', romance: o.romance ?? chance(0.75), flags: {}, queued: null,
+    compat: overallCompat(a, b), resent: { [a.id]: 0, [b.id]: 0 }, cool: {}, ...(o.fixed ? { fixed: true } : {}),
   }
   rels.push(r)
   return r
 }
 
-const stats = { converted: 0, innate: 0, pos: 0, neg: 0, estranged: 0, reconciled: 0, births: 0, deaths: 0, immortal: 0, independent: 0 }
+const stats = { met: 0, parted: 0, converted: 0, innate: 0, pos: 0, neg: 0, estranged: 0, reconciled: 0, births: 0, deaths: 0, immortal: 0, independent: 0 }
 
 // ---------- 이벤트 실행: 조건 컨텍스트, 시점 훅, 선택지와 결과 ----------
 function relCtx(r) {
+  const common = {
+    noPartner: !partnerRel(), married: !!player.married, kids: residentMinors().length, age: ageOf(player), immortal: !!player.immortal,
+    money: player.money ?? 0, employed: !!player.job, job: player.job?.id ?? null, perf: player.job?.perf ?? 0,
+  }
   return r
-    ? { short: r.short, bond: r.bond, peak: r.peak, mood: r.short, romance: r.romance, noPartner: !partnerRel(), flags: r.flags }
-    : { short: 0, bond: 0, peak: 0, mood: 0, romance: false, noPartner: !partnerRel(), flags: {} }
+    ? { ...common, short: r.short, bond: r.bond, peak: r.peak, mood: r.short, romance: r.romance, flags: r.flags, resent: r.resent?.[other(r).id] ?? 0, npc: other(r).npcId ?? null }
+    : { ...common, short: 0, bond: 0, peak: 0, mood: 0, romance: false, flags: {}, npc: null }
 }
 function pickWeighted(list, weightOf) {
   const ws = list.map(weightOf)
@@ -257,13 +309,18 @@ function pickWeighted(list, weightOf) {
 }
 const evStats = { chosen: 0 }
 function applyEffects(effects, r) {
-  if (!r) return
   for (const e of effects ?? []) {
+    if (e.money !== undefined && ECO) player.money = Math.round((player.money ?? 0) + e.money)
+    if (e.perf !== undefined && player.job) player.job.perf = clamp(player.job.perf + e.perf, -10, 30)
+    if (!r) continue
     if (e.short !== undefined) r.short = clamp(r.short + e.short, -100, 100)
     if (e.bond !== undefined) r.bond = clamp(r.bond + e.bond, 0, 100)
     if (e.setFlag) r.flags[e.setFlag] = true
     if (e.clearFlag) delete r.flags[e.clearFlag]
     if (e.next) r.queued = { id: e.next, due: day + (e.afterDays ?? 0) }
+    if (e.resent !== undefined) { const id = other(r).id; r.resent[id] = clamp((r.resent[id] ?? 0) + e.resent, 0, 100) }
+    if (e.stage) changeStage(r, e.stage)
+    if (e.contact) for (let i = 0; i < e.contact; i++) if (r.stage !== 'estranged' && CONTACT_PER_30D[r.stage] !== undefined) contactOnce(r)
   }
 }
 const pendingQueue = []   // 플레이어의 선택을 기다리는 이벤트 (interactive 모드)
@@ -272,8 +329,12 @@ function renderText(text, r, extra = {}) {
     .replace(/\{name\}/g, r ? other(r).name : '')
     .replace(/\{me\}/g, player.name)
     .replace(/\{child\}/g, extra.child?.name ?? '')
+    .replace(/\{twin\}/g, extra.twin?.name ?? '')
+    .replace(/\{job\}/g, JOB_BY_ID.get(player.job?.id)?.place ?? '일터')
+    .replace(/\{item\}/g, extra.item ?? '')
   return fixJosa(t)
 }
+const moneySum = (effects) => (effects ?? []).reduce((a, e) => a + (e.money ?? 0), 0)
 const shortSum = (effects) => (effects ?? []).reduce((a, e) => a + (e.short ?? 0), 0)
 function logEvent(ev, r, picked, extra) {
   const ctx = relCtx(r)
@@ -282,11 +343,13 @@ function logEvent(ev, r, picked, extra) {
   const hook = ev.hook ?? 'contact'
   const total = (extra.delta ?? 0) + shortSum(ev.effects) + shortSum(picked?.effects)
   const txt = pickedText || body
+  const money = moneySum(ev.effects) + moneySum(picked?.effects)
+  const mtag = ECO && money ? ` (${money > 0 ? '+' : ''}${money}${ECO.unit})` : ''
   emit({
     kind: hook === 'contact' ? 'event' : 'moment', verboseOnly: true,
     line: fixJosa(`[${fmt()}] 🎭 ${ev.id}${picked ? ` → ${picked.id}` : ''}${r ? ` (${other(r).name})` : ''}${txt ? `: ${txt}` : ''}`),
     eventId: ev.id, hook, partnerId: r ? other(r).id : null, partnerName: r ? other(r).name : null,
-    text: body, choiceId: picked?.id ?? null, choiceText: pickedText,
+    text: picked ? body : body + mtag, choiceId: picked?.id ?? null, choiceText: picked ? pickedText + mtag : pickedText,
     tone: total > 1.5 ? 'good' : total < -1.5 ? 'bad' : 'calm',
     minor: hook === 'contact' && !picked && Math.abs(extra.delta ?? 0) < 6,
     notable: hook !== 'contact' || !!picked,
@@ -295,11 +358,19 @@ function logEvent(ev, r, picked, extra) {
 // 이벤트 하나를 실행한다. 선택지가 있으면
 //   - 자동 모드(기본): 주인공 성격에 따른 가중치로 하나를 고른다 (플레이어 대신 고르는 봇, 시뮬레이션과 CLI용)
 //   - interactive: 대기열에 넣고 플레이어가 game.choose()로 고를 때까지 시간을 멈춘다
+let asksLeft = 0   // 이번 턴에 더 물어볼 수 있는 일상 이벤트 수 (턴마다 다시 정한다)
 function runEvent(ev, r, extra = {}) {
   const ctx = relCtx(r)
+  if (ev.once && r) (r.seen ??= {})[ev.id] = true
   applyEffects(ev.effects, r)
   const avail = (ev.choices ?? []).filter((c) => matches(c.when, ctx, NAMED))
-  if (avail.length && interactive) { pendingQueue.push({ ev, r, avail, extra }); return }
+  // 일상 이벤트는 한 턴에 MAX_CONTACT_ASKS_PER_TURN번까지만 묻는다. 인물 전용·시점 이벤트·ask:true는 항상 묻는다
+  const everyday = (ev.hook ?? 'contact') === 'contact' && !ev.npc && !ev.ask
+  if (avail.length && interactive && !(everyday && asksLeft <= 0)) {
+    if (everyday) asksLeft--
+    pendingQueue.push({ type: 'event', ev, r, avail, extra })
+    return
+  }
   let picked = null
   if (avail.length) {
     picked = pickWeighted(avail, (c) => (c.weight ?? 1) *
@@ -312,11 +383,51 @@ function runEvent(ev, r, extra = {}) {
 // 이름 붙은 시점(결혼, 출생, 독립, 단절, 재회)에 맞는 이벤트를 풀에서 하나 뽑아 실행한다 (CK3의 on_action 방식).
 function fireHook(name, r, extra = {}) {
   const ctx = relCtx(r)
-  const pool = EVENTS.filter((e) => e.hook === name && matches(e.when, ctx, NAMED))
-  if (!pool.length) return
+  let pool = EVENTS.filter((e) => e.hook === name && eligible(e, r, ctx))
+  if (pool.some((e) => e.npc)) pool = pool.filter((e) => e.npc)   // 그 인물 전용 장면이 있으면 그것을 쓴다
+  if (!pool.length) return false
   const ev = pickWeighted(pool, (e) => e.weight ?? 1)
   if (r && ev.base) r.short = clamp(r.short + eventDelta(ev, player, other(r)), -100, 100)
   runEvent(ev, r, extra)
+  return true
+}
+
+// 일상 이벤트 한 번 (만나서 생기는 일)
+function contactOnce(r) {
+  const ev = pickEvent(r)
+  recentEv.push(ev.id); if (recentEv.length > 12) recentEv.shift()
+  const d = eventDelta(ev, player, other(r))
+  r.short = clamp(r.short + d, -100, 100)
+  tone = clamp(tone * 0.9 + 0.1 * clamp(d / 8, -1, 1), -1, 1)
+  if (d > 0) stats.pos++
+  else if (d < 0) stats.neg++
+  runEvent(ev, r, { delta: d })
+}
+
+// 효과(stage)나 행동으로 관계 단계를 바꾼다: 고백 수락 → lover, 청혼 수락 → spouse, 헤어짐/화해 → friend, 단절 → estranged
+function changeStage(r, to) {
+  const B = other(r)
+  if (r.stage === to || r.stage === 'deceased' || r.stage === 'gone') return
+  if (to === 'lover' || to === 'spouse') {
+    const pr = partnerRel()
+    if (pr && pr !== r) return   // 이미 다른 연인/배우자가 있다
+  }
+  if (to === 'friend' && r.stage === 'estranged') return reconcile(r, B)
+  if (to === 'estranged') return estrange(r, B)
+  if (to === 'friend' && (r.stage === 'lover' || r.stage === 'spouse')) {
+    r.stage = 'friend'
+    r.peak = r.bond
+    say(`🍂 ${B.name}와(과) 연인에서 친구로 돌아갔다`)
+    note(player, 'cooled', `${B.name}와(과) 친구로 돌아감`)
+    note(B, 'cooled', `${player.name}와(과) 친구로 돌아감`)
+    return
+  }
+  setStage(r, to)
+  if (to === 'spouse') {
+    player.spouses = [...(player.spouses ?? []), B.id]
+    player.married = true
+    fireHook('marry', r)
+  }
 }
 
 function setStage(r, s) {
@@ -331,22 +442,14 @@ function setStage(r, s) {
 
 function updateRel(r) {
   const A = player, B = other(r)
-  if (r.stage === 'deceased') return
+  if (r.stage === 'deceased' || r.stage === 'gone') return
   if (r.stage === 'estranged') return estrangedStep(r, B)
 
   const partner = partnerRel()
-  const rate = CONTACT_PER_30D[r.stage] * (partner && partner !== r ? 0.5 : 1) * focusMul(B)
+  const rate = contactWant(r, partner) * (r === partner ? 1 : contactScale)
   const n = (rate * DT) / 30
   const k = Math.floor(n) + (chance(n % 1) ? 1 : 0)
-  for (let i = 0; i < k; i++) {
-    const ev = pickEvent(r)
-    const d = eventDelta(ev, A, B)
-    r.short = clamp(r.short + d, -100, 100)
-    tone = clamp(tone * 0.9 + 0.1 * clamp(d / 8, -1, 1), -1, 1)
-    if (d > 0) stats.pos++
-    else if (d < 0) stats.neg++
-    runEvent(ev, r, { delta: d })
-  }
+  for (let i = 0; i < k; i++) contactOnce(r)
   const intimate = r.stage === 'lover' || r.stage === 'spouse'
   const settle = r.short * CFG.SETTLE_PER_DAY * DT * (r.short > 0 ? 1 - r.bond / 160 : 1)   // 높을수록 더 오르기 어려움
   const drift = (r.compat - 0.62) * CFG.COMPAT_DRIFT * DT                                    // 궁합이 낮으면 서서히 멀어짐
@@ -359,11 +462,17 @@ function updateRel(r) {
   const ctx = { bond: r.bond, short: r.short, peak: r.peak, mood, romance: r.romance, noPartner: !partnerRel(), flags: r.flags }
   const tr = MS.relationStages.transitions.find((t) => t.from === r.stage && matches(t.when, ctx))
   if (tr && (tr.chancePer30d === undefined || chance(perTurn(tr.chancePer30d)))) {
-    setStage(r, tr.to)
-    if (tr.effect === 'marry') {
-      player.spouses = [...(player.spouses ?? []), B.id]
-      player.married = true
-      fireHook('marry', r)
+    if (tr.hook) {
+      // 상대가 먼저 다가온다 (고백/청혼). 결과는 선택지 효과의 stage가 정한다
+      r.cool ??= {}
+      if (day - (r.cool[tr.hook] ?? -1e9) >= CFG.NPC_ASK_COOLDOWN_DAYS) { r.cool[tr.hook] = day; fireHook(tr.hook, r) }
+    } else {
+      setStage(r, tr.to)
+      if (tr.effect === 'marry') {
+        player.spouses = [...(player.spouses ?? []), B.id]
+        player.married = true
+        fireHook('marry', r)
+      }
     }
   }
 
@@ -380,7 +489,17 @@ function updateRel(r) {
 
   // 단절 판정: 최고 유대에 비해 크게 떨어지면 관계가 끊긴다
   const bk = MS.relationStages.breakup
-  if (r.peak >= bk.minPeak && r.stage !== 'stranger' && r.bond < Math.max(bk.floor, r.peak * bk.ratio)) estrange(r, B)
+  if (r.peak >= bk.minPeak && r.stage !== 'stranger' && r.bond < Math.max(bk.floor, r.peak * bk.ratio)) {
+    // 다투고 틀어진 경우(분위기가 나쁨)나 연인·배우자는 단절, 그냥 소홀해진 친구·지인은 조용히 멀어진다
+    if (mood < -3 || r.stage === 'lover' || r.stage === 'spouse') estrange(r, B)
+    else if (r.stage === 'friend') {
+      r.stage = 'acquaintance'
+      r.peak = r.bond
+      say(`🍂 ${B.name}와(과)는 예전만큼 가깝지 않다 (지인으로, 유대 ${r.bond.toFixed(0)})`)
+      note(player, 'cooled', `${B.name}와(과) 지인으로 돌아감`)
+    } else if (r.fixed) r.peak = r.bond   // 이웃은 떠나지 않는다. 다시 처음부터
+    else partWays(r)
+  }
 }
 
 function estrange(r, B) {
@@ -395,21 +514,27 @@ function estrange(r, B) {
   fireHook('estranged', r)
   if (prev === 'spouse') {
     if (B.immortal) { B.immortal = false; note(B, 'immortal_end', '가족을 떠나며 영생이 풀림. 멈췄던 나이부터 다시 늙기 시작'); say(`   ${B.name}의 영생이 풀렸다`) }
-    const child = residentMinor()
-    if (child) familySplit(child, B)
+    const kids = residentMinors()
+    if (kids.length) askFamilySplit(kids, B)
     else if (pregnancy) pregnancy.splitPending = true
   }
 }
 
-function familySplit(child, ex) {
-  if (chance(0.5)) {
-    say(`   👨‍👧 아이(${child.name})를 데리고 있기로 했다`)
-    note(child, 'family', `부모가 갈라섰고 주인공과 함께 지내기로 함`)
-  } else {
-    say(`   👨‍👧 아이(${child.name})를 ${ex.name}와(과) 함께 내보냈다`)
-    child.status = 'independent'
-    child.immortal = false
-    note(child, 'family', `부모가 갈라서며 ${ex.name}와(과) 함께 떠남`)
+// 갈라설 때 아이를 누가 키울지: 직접 플레이하면 묻고, 자동 시뮬레이션은 반반
+function askFamilySplit(kids, ex) {
+  decide({ key: 'familySplit', targetId: ex.id, data: { childIds: kids.map((c) => c.id) } }, () => (chance(0.5) ? 'keep' : 'send'))
+}
+function familySplit(kids, ex, keep) {
+  for (const child of kids) {
+    if (keep) {
+      say(`   👨‍👧 아이(${child.name})를 데리고 있기로 했다`, `${child.name}은(는) 나와 함께 지내기로 했다`)
+      note(child, 'family', `부모가 갈라섰고 ${player.name}와(과) 함께 지내기로 함`)
+    } else {
+      say(`   👨‍👧 아이(${child.name})를 ${ex.name}와(과) 함께 내보냈다`, `${child.name}은(는) ${ex.name}와(과) 함께 떠났다`)
+      child.status = 'independent'
+      child.immortal = false
+      note(child, 'family', `부모가 갈라서며 ${ex.name}와(과) 함께 떠남`)
+    }
   }
 }
 
@@ -417,8 +542,13 @@ function estrangedStep(r, B) {
   for (const p of [player, B]) r.resent[p.id] *= Math.exp(-CFG.RESENT_DECAY_PER_DAY * DT * (0.5 + (p.traits.안정성 + 10) / 20))
   if (chance(perTurn(0.012))) for (const p of [player, B]) r.resent[p.id] = Math.max(0, r.resent[p.id] - 15)   // 심리 변화
   const worst = Math.max(...Object.values(r.resent))
-  if (worst < CFG.RECONCILE_BELOW && chance(perTurn(CFG.RECONCILE_CHANCE_PER_30D))) {
+  if (worst < CFG.RECONCILE_BELOW && chance(perTurn(CFG.RECONCILE_CHANCE_PER_30D))) reconcile(r, B)
+}
+
+function reconcile(r, B) {
+  {
     r.stage = 'friend'
+    r.since = day
     r.bond = r.peak * 0.4
     r.peak = r.bond
     r.short = 0
@@ -434,7 +564,9 @@ function estrangedStep(r, B) {
 // ===================== 영생 / 임신 / 양육 =====================
 let pregnancy = null
 let ended = false
-const residentMinor = () => [...people.values()].find((p) => p.status === 'resident' && ageOf(p) < CFG.ADULT_AGE && p.status !== 'deceased')
+const residentMinors = () => [...people.values()].filter((p) => p.status === 'resident' && ageOf(p) < CFG.ADULT_AGE).sort((a, b) => b.born - a.born)
+// 막내가 아직 어리면(SIBLING_MIN_AGE 미만) 다음 아이는 기다린다
+const babyAtHome = () => residentMinors().some((c) => ageOf(c) < CFG.SIBLING_MIN_AGE)
 
 // 영생은 "이벤트 연쇄를 끝까지 완료"했을 때만 얻는다. 부부 유대와는 무관하다.
 // 단계마다 최소 소요 기간과 성공 확률이 있고, 실패하면 이전 단계로 물러날 수도 있다.
@@ -442,21 +574,9 @@ const residentMinor = () => [...people.values()].find((p) => p.status === 'resid
 const QUEST = MS.immortality.chains.quest
 const CONVERT = MS.immortality.chains.convert
 
-// 한 턴 진행: 'step'(다음 단계) / 'back'(한 단계 후퇴) / 'done'(완료) / null
-function advance(chain, st, mod = 1) {
-  st.days += DT
-  const step = chain.steps[st.stage]
-  if (st.days < step.minDays) return null
-  if (chance(perTurn(clamp(step.chance * mod, 0, 1)))) {
-    st.stage++; st.days = 0
-    return st.stage >= chain.steps.length ? 'done' : 'step'
-  }
-  if (st.stage > 0 && chance(perTurnAnnual(chain.setbackPerYear))) { st.stage--; st.days = 0; return 'back' }
-  return null
-}
-
 // 2세대 슬롯 사용량: 영생이거나 선천 영생 기질을 가진(아직 미성년) 직계 자녀
 const gen2Slots = () => [...people.values()].filter((p) => p.gen === 2 && (p.immortal || p.innate) && p.status !== 'deceased').length
+const gen1Slots = () => [...people.values()].filter((p) => p.gen === 1 && p.immortal && p.status !== 'deceased').length
 
 function grantImmortal(p, how) {
   p.immortal = true
@@ -465,47 +585,101 @@ function grantImmortal(p, how) {
   note(p, 'immortal', `영생 (${ageOf(p)}세에서 노화 동결, ${how})`)
 }
 
-function questStep() {
-  if (player.immortal) return convertStep()
-  const q = player.quest
-  if (!q) {
-    if (ageOf(player) >= QUEST.minAge && chance(perTurnAnnual(CFG.QUEST_START_PER_YEAR))) {
-      player.quest = { stage: 0, days: 0 }
-      say(`📜 ${player.name}이(가) 영생의 길을 찾기 시작했다`)
-      note(player, 'quest', '영생의 길을 찾기 시작')
-    }
-    return
-  }
-  // 성격 축에 따른 성공 확률 보정 (JSON의 modifier): 해당 축 합이 높을수록 min ~ min+span 사이에서 높아진다
-  const md = QUEST.modifier
-  const axisSum = md.axes.reduce((s, a) => s + player.traits[a], 0)
-  const mod = md.min + md.span * ((axisSum + 10 * md.axes.length) / (20 * md.axes.length))
-  const total = QUEST.steps.length
-  const res = advance(QUEST, q, mod)
-  if (res === 'step') { say(`📜 영생의 길 ${q.stage}/${total}단계 통과`); note(player, 'quest', `영생의 길 ${q.stage}/${total}단계 통과`) }
-  else if (res === 'back') { say(`📜 영생의 길에서 한 단계 물러났다 (${q.stage}/${total})`); note(player, 'quest', '영생의 길에서 한 단계 후퇴') }
-  else if (res === 'done') grantImmortal(player, '이벤트 연쇄를 끝까지 완료')
+// ---------- 결정: 직접 플레이하면 대기열에 넣고 묻는다, 자동 시뮬레이션은 봇이 바로 고른다 ----------
+function decide(entry, botPick) {
+  if (interactive) { pendingQueue.push({ type: 'decision', ...entry }); return }
+  resolveDecision(entry, botPick())
+}
+const botWeight = (c) => (c.weight ?? 1) * (c.weightBy ?? []).reduce((m, wb) => m * Math.max(0.1, 1 + (wb.per * player.traits[wb.axis]) / 10), 1)
+const chainOf = (key) => (key === 'quest' ? QUEST : CONVERT)
+const chainState = (key, targetId) => (key === 'quest' ? player.quest : people.get(targetId)?.conv)
+function stepChoices(chain, st) {
+  const step = chain.steps[st.stage]
+  return step.choices?.length ? step.choices : [{ id: 'go', text: '해 본다' }]
 }
 
-// 영생자가 배우자를 전환: 1세대 슬롯은 주인공 + 배우자 (최대 2명)
-function convertStep() {
+// 영생의 길(quest)과 전환 의식(convert): 단계마다 minDays가 지나면 방법을 고르고, 고른 방법에 따라 한 번 굴린다.
+// 실패하면 setbackOnFail 확률로 한 단계 물러나고 retryDays 뒤에 다시 고른다.
+function chainTick(key, target) {
+  const chain = chainOf(key)
+  const st = chainState(key, target.id)
+  if (!st || st.asking) return
+  st.days += DT
+  const step = chain.steps[st.stage]
+  if (st.days < step.minDays || day < (st.waitUntil ?? 0)) return
+  st.asking = true
+  const choices = stepChoices(chain, st)
+  decide({ key, targetId: target.id }, () => pickWeighted(choices, botWeight).id)
+}
+function questMod() {
+  const md = QUEST.modifier
+  if (!md) return 1
+  const axisSum = md.axes.reduce((s, a) => s + player.traits[a], 0)
+  return md.min + md.span * ((axisSum + 10 * md.axes.length) / (20 * md.axes.length))
+}
+function resolveChain(key, target, choiceId) {
+  const chain = chainOf(key)
+  const st = chainState(key, target.id)
+  if (!st) return
+  st.asking = false
+  const c = stepChoices(chain, st).find((x) => x.id === choiceId)
+  const total = chain.steps.length
+  const who = key === 'quest' ? '영생의 길' : `${target.name}의 전환 의식`
+  if (c.abandon) {
+    if (key === 'quest') player.quest = null
+    else target.conv = null
+    say(`📜 ${who}을(를) 그만두었다`, `${who}을(를) 그만두었다`)
+    note(key === 'quest' ? player : target, key, `${who}을(를) 그만둠`)
+    return
+  }
+  const p = clamp(chain.steps[st.stage].chance * (key === 'quest' ? questMod() : 1) * (c.chanceMul ?? 1), 0.02, 0.97)
+  if (chance(p)) {
+    st.stage++; st.days = 0; st.waitUntil = 0
+    if (st.stage >= total) {
+      if (key === 'quest') { player.quest = null; grantImmortal(player, '영생의 길을 끝까지 걸음') }
+      else { target.conv = null; stats.converted++; grantImmortal(target, `${player.name}에게 전환`) }
+      return
+    }
+    say(`📜 ${who} ${st.stage}/${total}단계 통과`)
+    note(key === 'quest' ? player : target, key, `${who} ${st.stage}/${total}단계 통과`)
+    return
+  }
+  st.waitUntil = day + (chain.retryDays ?? 90)
+  if (st.stage > 0 && chance(clamp((chain.setbackOnFail ?? 0.3) * (c.setbackMul ?? 1), 0, 1))) {
+    st.stage--; st.days = 0
+    say(`📜 ${who}에서 한 단계 물러났다 (${st.stage}/${total})`)
+    note(key === 'quest' ? player : target, key, `${who}에서 한 단계 후퇴`)
+  } else say(`📜 ${who}: 이번에는 잘 되지 않았다. 다시 때를 기다린다`)
+}
+
+function startQuest() {
+  player.quest = { stage: 0, days: 0 }
+  say(`📜 ${player.name}이(가) 영생의 길을 찾기 시작했다`)
+  note(player, 'quest', '영생의 길을 찾기 시작')
+}
+function canConvert(B) {
+  return player.immortal && !B.immortal && !B.conv && gen1Slots() < SLOTS.gen1
+}
+function startConvert(B) {
+  B.conv = { stage: 0, days: 0 }
+  say(`🕯️ ${player.name}이(가) ${B.name}의 전환 의식을 시작했다`)
+  note(B, 'convert', '전환 의식 시작')
+}
+
+// 직접 플레이할 때는 플레이어가 행동으로 시작한다. 자동 시뮬레이션은 연간 확률로 시작한다.
+function questStep() {
+  if (!player.immortal) {
+    if (!player.quest) {
+      if (!interactive && ageOf(player) >= QUEST.minAge && chance(perTurnAnnual(CFG.QUEST_START_PER_YEAR))) startQuest()
+      return
+    }
+    return chainTick('quest', player)
+  }
   const r = partnerRel()
   if (!r || r.stage !== 'spouse') return
   const B = other(r)
-  if (B.immortal) return
-  const slots = [...people.values()].filter((p) => p.gen === 1 && p.immortal && p.status !== 'deceased').length
-  if (slots >= SLOTS.gen1) return
-  if (!B.conv) {
-    if (chance(perTurnAnnual(CFG.CONVERT_START_PER_YEAR))) {
-      B.conv = { stage: 0, days: 0 }
-      say(`🕯️ ${player.name}이(가) ${B.name}의 전환 의식을 시작했다`)
-      note(B, 'convert', '전환 의식 시작')
-    }
-    return
-  }
-  const res = advance(CONVERT, B.conv)
-  if (res === 'back') say(`🕯️ ${B.name}의 전환 의식이 한 단계 후퇴했다`)
-  else if (res === 'done') { B.conv = null; stats.converted++; grantImmortal(B, `${player.name}에게 전환`) }
+  if (B.conv) return chainTick('convert', B)
+  if (!interactive && canConvert(B) && chance(perTurnAnnual(CFG.CONVERT_START_PER_YEAR))) startConvert(B)
 }
 
 function pregnancyStep() {
@@ -514,11 +688,14 @@ function pregnancyStep() {
     return
   }
   const r = partnerRel()
-  if (!r || r.stage !== 'spouse' || residentMinor()) return
+  if (!r || r.stage !== 'spouse' || babyAtHome()) return
   const B = other(r)
-  if (player.gender === B.gender) return   // 임신은 여성이 하고, 배우자가 이성일 때만 가능
-  const bearers = [player, B].filter((p) => p.gender === 'F' && ageOf(p) >= CFG.FERTILE_MIN && ageOf(p) <= CFG.FERTILE_MAX)
-  if (!bearers.length) return
+  // 임신은 여성이 하고, 배우자가 이성일 때만 가능. 그렇지 않은 부부는 입양으로 가족을 꾸릴 수 있다
+  const bearers = player.gender === B.gender ? [] : [player, B].filter((p) => p.gender === 'F' && ageOf(p) >= CFG.FERTILE_MIN && ageOf(p) <= CFG.FERTILE_MAX)
+  if (!bearers.length) {
+    if (Math.max(ageOf(player), ageOf(B)) <= CFG.ADOPT_MAX_AGE && chance(perTurn(CFG.ADOPT_CHANCE_PER_30D))) adopt(r, B)
+    return
+  }
   if (!chance(perTurn(CFG.PREGNANCY_CHANCE_PER_30D))) return
   const bearer = pick(bearers)
   pregnancy = { dueDay: day + CFG.PREGNANCY_DAYS, bearer, other: bearer === player ? B : player, splitPending: false }
@@ -526,18 +703,47 @@ function pregnancyStep() {
   note(player, 'pregnancy', '임신 소식')
 }
 
-const NAMES = ['서윤', '하준', '지아', '도윤', '수아', '민재', '유나', '시우', '채원', '예준', '다은', '지후', '소율', '태양', '하린', '라온']
+const NAMES = SOCIAL.childNames?.length ? SOCIAL.childNames : ['서윤', '하준', '지아', '도윤', '수아', '민재', '유나', '시우', '채원', '예준', '다은', '지후', '소율', '태양', '하린', '라온']
 let nameIdx = 0
-const nextName = () => NAMES[nameIdx++ % NAMES.length]
+// 차례대로 이름을 쓰되, 지금 살아 있는 사람과 겹치는 이름은 건너뛴다
+function nextName() {
+  const used = new Set([...people.values()].filter((p) => p.status !== 'deceased').map((p) => p.name))
+  for (let i = 0; i < NAMES.length; i++) { const n = NAMES[nameIdx++ % NAMES.length]; if (!used.has(n)) return n }
+  return NAMES[nameIdx++ % NAMES.length]
+}
 
-function giveBirth() {
-  const { bearer, other: o, splitPending } = pregnancy
+function adopt(r, B) {
+  const age = randInt(0, 6)
+  const child = makePerson({
+    name: nextName(), born: day - (age * 365 + randInt(0, 364)), gen: 2, parents: [player.id, B.id], status: 'resident',
+    genes: randomGenes(), traits: randomTraits(), gender: chance(0.5) ? 'F' : 'M',
+  })
+  child.adopted = true
+  stats.adopted = (stats.adopted ?? 0) + 1
+  say(`🏡 ${child.name}${g(child)}(${age}세)을(를) 가족으로 맞이했다 | ${look(child)}`, `${child.name}(${age}세)을(를) 가족으로 맞이했다`, { personId: child.id, kind: 'birth' })
+  note(child, 'adopted', `${age}세에 ${player.name}와(과) ${B.name}의 가족이 됨`)
+  note(player, 'adopted', `${child.name} 입양`)
+  note(B, 'adopted', `${child.name} 입양`)
+  fireHook('adopt', r, { child })
+}
+
+function bornChild(bearer, o, twinOf = null) {
   const { traits, src } = inheritTraits(bearer, o)
+  const identical = twinOf && chance(CFG.IDENTICAL_TWIN_SHARE)
   const child = makePerson({
     name: nextName(), born: day, gen: 2, parents: [bearer.id, o.id], status: 'resident',
-    genes: inheritGenes(bearer, o), traits, inherited: src, gender: chance(0.5) ? 'F' : 'M',
+    genes: identical ? json(twinOf.genes) : inheritGenes(bearer, o), traits, inherited: src,
+    gender: identical ? twinOf.gender : chance(0.5) ? 'F' : 'M',
   })
+  if (twinOf) { child.twin = twinOf.id; twinOf.twin = child.id; if (identical) child.identical = twinOf.identical = true }
   stats.births++
+  return child
+}
+function giveBirth() {
+  const { bearer, other: o, splitPending } = pregnancy
+  const child = bornChild(bearer, o)
+  const twin = chance(CFG.TWIN_CHANCE) ? bornChild(bearer, o, child) : null
+  if (twin) stats.twins = (stats.twins ?? 0) + 1
   if ((bearer.immortal || o.immortal) && gen2Slots() < SLOTS.gen2 && chance(MS.immortality.innateChance)) {
     child.innate = true   // 아주 희박한 확률로 영생이 유전됨: 성인이 되는 순간 노화가 멈춘다
     stats.innate++
@@ -545,13 +751,18 @@ function giveBirth() {
     note(child, 'innate', '영생의 기질을 타고남')
   }
   pregnancy = null
-  const inh = AXES.filter((a) => src[a]).map((a) => `${a}←${src[a]}`).join(', ') || '없음'
-  say(`👶 ${child.name}${g(child)} 출생 | ${look(child)} | 성격: ${traitStr(child)}`, `${child.name}이(가) 태어났다`, { personId: child.id })
-  say(`   성격 유전: ${inh}`, null)
-  note(child, 'born', `${bearer.name}와(과) ${o.name} 사이에서 태어남`)
-  note(player, 'born', `${child.name} 출생`)
-  fireHook('birth', rels.find((x) => x.b === (bearer === player ? o : bearer).id) ?? null, { child })
-  if (splitPending) familySplit(child, o === player ? bearer : o)
+  const kids = twin ? [child, twin] : [child]
+  for (const c of kids) {
+    const inh = AXES.filter((a) => c.inherited[a]).map((a) => `${a}←${c.inherited[a]}`).join(', ') || '없음'
+    say(`👶 ${c.name}${g(c)} 출생 | ${look(c)} | 성격: ${traitStr(c)}`, twin ? null : `${c.name}이(가) 태어났다`, { personId: c.id })
+    say(`   성격 유전: ${inh}`, null)
+    note(c, 'born', `${bearer.name}와(과) ${o.name} 사이에서 ${twin ? (child.identical ? '일란성 쌍둥이로 ' : '쌍둥이로 ') : ''}태어남`)
+    note(player, 'born', `${c.name} 출생`)
+  }
+  if (twin) say(`👶 쌍둥이 ${child.name}, ${twin.name}이(가) 태어났다${child.identical ? ' (일란성)' : ''}`, `쌍둥이 ${child.name}와(과) ${twin.name}이(가) 태어났다`, { personId: child.id })
+  const pr = rels.find((x) => x.b === (bearer === player ? o : bearer).id) ?? null
+  if (!(twin && fireHook('twins', pr, { child, twin }))) fireHook('birth', pr, { child })
+  if (splitPending) askFamilySplit(kids, o === player ? bearer : o)
 }
 
 const stageLabel = (age) => (age < 3 ? '영아기' : age < 7 ? '유아기' : age < 13 ? '아동기' : age < CFG.ADULT_AGE ? '청소년기' : '성인')
@@ -566,11 +777,11 @@ function childStep() {
       c.stageLabel = label
     }
     if (age < CFG.ADULT_AGE) {
-      if (chance(perTurn(0.5))) {   // 양육 선택이 성격을 조금씩 바꿈
+      if (chance(perTurn(interactive ? CFG.CHILD_DRIFT_PER_30D.interactive : CFG.CHILD_DRIFT_PER_30D.auto))) {   // 저절로 조금씩 바뀌는 성격
         const ax = pick(AXES)
         c.traits[ax] = clamp(c.traits[ax] + pick([-1, 1]), -10, 10)
       }
-    } else if (!c.immortal) {
+    } else if (!c.immortal && !c.asking) {
       comingOfAge(c)
     }
   }
@@ -585,15 +796,23 @@ function comingOfAge(c) {
     note(c, 'immortal', `영생 (${ageOf(c)}세에서 노화 동결, 타고난 기질)`)
     return
   }
-  if (player.immortal && gen2Slots() < SLOTS.gen2 && chance(CFG.CHILD_IMMORTAL_CHANCE)) {
+  if (player.immortal && gen2Slots() < SLOTS.gen2) {
+    if (c.asking) return
+    c.asking = true
+    decide({ key: 'childImmortal', targetId: c.id }, () => (chance(CFG.CHILD_IMMORTAL_CHANCE) ? 'convert' : 'release'))
+  } else {
+    independence(c)
+  }
+}
+
+function convertChild(c) {
+  {
     c.immortal = true
     stats.immortal++
     stats.converted++
     say(`✨ 성인이 된 ${c.name}을(를) 전환시켰다 (2세대 슬롯 사용, ${ageOf(c)}세에서 노화 동결)`)
     note(c, 'immortal', `영생 (${ageOf(c)}세에서 노화 동결, ${player.name}에게 전환)`)
     note(player, 'immortal', `${c.name}을(를) 전환시킴`)
-  } else {
-    independence(c)
   }
 }
 
@@ -618,7 +837,10 @@ function die(p) {
   const r = rels.find((x) => x.a === p.id || x.b === p.id)
   if (r) {
     if (r.stage === 'spouse') note(player, 'bereaved', `배우자 ${p.name} 사별`)
+    r.prevStage = r.stage
+    r.endedDay = day
     r.stage = 'deceased'
+    if (focusId === p.id) focusId = null
   }
   for (const c of people.values()) if (c.parents.includes(p.id) && c.id !== p.id) note(c, 'bereaved', `${p.name} 사망 소식`)
   if (p === player) ended = true
@@ -661,38 +883,504 @@ function lifeStep() {
   }
 }
 
-// ===================== 한 턴 =====================
-function turn() {
-  day += DT
-  for (const r of rels) updateRel(r)
-  questStep()
-  pregnancyStep()
-  childStep()
-  lifeStep()
-}
-
 // ===================== 초기 설정 =====================
 let player = makePerson({
   name: playerName, born: -(20 * 365 + randInt(0, 364)), genes: randomGenes(), traits: randomTraits(),
   gender: CFG.PLAYER_GENDER, gen: 1, status: 'player',
 })
+ensureEcon(player)
 const opposite = CFG.PLAYER_GENDER === 'F' ? 'M' : 'F'
-// 테스트용 구성: 이성 후보 2명 + 동성 후보 1명 (동성 부부는 아이를 가질 수 없다)
-const candidates = ['하람', '이솔', '나래'].map((n, i) =>
-  makePerson({
-    name: n, born: -(randInt(19, 24) * 365 + randInt(0, 364)), genes: randomGenes(), traits: randomTraits(),
-    gender: i < 2 ? opposite : CFG.PLAYER_GENDER, gen: 1, status: 'npc',
-  }))
-for (const c of candidates) makeRel(player, c)
+let candidates = []
+if (NPCS) {
+  // data/npcs.json의 이웃: 처음부터 마을에 살고, 떠나지 않는다
+  for (const n of NPCS.filter((x) => (x.arrive ?? 'start') === 'start')) {
+    const B = makePerson({
+      name: n.name, born: -(n.age * 365 + randInt(0, 364)), genes: { hair: [...n.hair], eye: [...n.eye], skin: n.skin }, traits: { ...n.traits },
+      gender: n.gender, gen: 1, status: 'npc', fixed: true, npcId: n.id, bio: n.bio,
+    })
+    const r = makeRel(player, B, { fixed: true, romance: n.romance })
+    r.stage = n.stage ?? 'stranger'
+    r.bond = r.peak = n.bond ?? 3
+    candidates.push(B)
+  }
+} else {
+  // npcs.json 없이 만들면 예전 테스트용 구성: 이성 후보 2명 + 동성 후보 1명
+  candidates = ['하람', '이솔', '나래'].map((n, i) =>
+    makePerson({
+      name: n, born: -(randInt(19, 24) * 365 + randInt(0, 364)), genes: randomGenes(), traits: randomTraits(),
+      gender: i < 2 ? opposite : CFG.PLAYER_GENDER, gen: 1, status: 'npc',
+    }))
+  for (const c of candidates) makeRel(player, c)
+}
+
+// ===================== 새로운 만남 / 멀어짐 =====================
+// 곁에 있는 사람은 고정이 아니다. 가끔 새 사람을 만나고, 가까워지지 못한 사람은 자연스럽게 떠난다.
+// 규칙은 data/milestones.json의 social (maxActive, meetPer30d, names, drift)
+const ACTIVE_STAGES = new Set(['stranger', 'acquaintance', 'friend', 'lover', 'spouse', 'estranged'])
+const activeRels = () => rels.filter((r) => ACTIVE_STAGES.has(r.stage))
+
+// 나중에 찾아오는 주요 인물: npcs.json 순서대로 한 명씩 마을에 온다. 와서는 이웃처럼 떠나지 않는다
+function arrivalStep() {
+  if (!NPCS) return
+  const met = new Set([...people.values()].map((p) => p.npcId).filter(Boolean))
+  const n = NPCS.find((x) => x.arrive === 'later' && !met.has(x.id))
+  if (!n || !chance(perTurn(CFG.ARRIVAL_CHANCE_PER_30D))) return
+  const B = makePerson({
+    name: n.name, born: day - (n.age * 365 + randInt(0, 364)), genes: { hair: [...n.hair], eye: [...n.eye], skin: n.skin }, traits: { ...n.traits },
+    gender: n.gender, gen: 1, status: 'npc', fixed: true, npcId: n.id, bio: n.bio,
+  })
+  const r = makeRel(player, B, { fixed: true, romance: n.romance })
+  r.stage = n.stage ?? 'stranger'
+  r.bond = r.peak = n.bond ?? 3
+  r.short = 4
+  stats.met++
+  say(`🌱 ${B.name}이(가) 마을에 왔다 (${n.age}세)`)
+  note(player, 'met', `${B.name}와(과) 처음 만남`)
+  note(B, 'met', `마을에 옴, ${player.name}와(과) 처음 만남 (${n.age}세)`)
+  fireHook('meet', r)
+}
+
+function meetSomeone() {
+  const used = new Set([...people.values()].filter((p) => p.status !== 'deceased').map((p) => p.name))
+  const free = SOCIAL.names.filter((n) => !used.has(n))
+  const name = free.length ? pick(free) : pick(SOCIAL.names)
+  const age = clamp(ageOf(player) + randInt(-6, 6), CFG.ADULT_AGE, 80)
+  const B = makePerson({
+    name, born: day - (age * 365 + randInt(0, 364)), genes: randomGenes(), traits: randomTraits(),
+    gender: chance(0.55) ? (player.gender === 'F' ? 'M' : 'F') : player.gender, gen: 1, status: 'npc',
+  })
+  const r = makeRel(player, B)
+  r.bond = randInt(2, 6)
+  r.short = randInt(2, 6)
+  stats.met++
+  say(`🌱 ${B.name}을(를) 처음 만났다 (${age}세)`)
+  note(player, 'met', `${B.name}와(과) 처음 만남`)
+  note(B, 'met', `${player.name}와(과) 처음 만남 (${age}세)`)
+  fireHook('meet', r)
+}
+
+function partWays(r) {
+  const B = other(r)
+  r.prevStage = r.stage
+  r.endedDay = day
+  r.stage = 'gone'
+  B.status = 'departed'
+  B.lastSeenAge = ageOf(B)
+  if (focusId === B.id) focusId = null
+  stats.parted++
+  say(`🍃 ${B.name}와(과)는 어느새 연락이 뜸해졌다 (직전: ${STAGE_KO[r.prevStage]})`, `${B.name}와(과)는 어느새 연락이 뜸해졌다`)
+  note(player, 'parted', `${B.name}와(과) 멀어짐`)
+  note(B, 'parted', `${player.name}와(과) 멀어져 소식이 끊김`)
+  fireHook('parted', r)
+}
+
+function socialStep() {
+  for (const r of activeRels()) {
+    const B = other(r)
+    if (B.id === focusId || r.fixed) continue   // 함께 시간을 보내는 사람과 이웃은 떠나지 않는다
+    const rule = SOCIAL.drift.find((d) => d.stage === r.stage)
+    if (!rule || day - (r.since ?? 0) < (rule.minDays ?? 0) || !matches(rule.when, relCtx(r), NAMED)) continue
+    if (chance(perTurn(rule.chancePer30d))) partWays(r)
+  }
+  const n = activeRels().filter((r) => !r.fixed).length   // 이웃은 상한에 세지 않는다
+  if (n >= SOCIAL.maxActive || !SOCIAL.meetPer30d) return
+  const social = 0.6 + 0.8 * ((player.traits.사교성 + 10) / 20)   // 사교적일수록 자주 만난다
+  const lonely = n <= 2 ? 1.8 : 1                                   // 곁에 사람이 적으면 더 자주
+  const room = 1 - n / SOCIAL.maxActive                              // 상한에 가까울수록 새 만남이 줄어든다
+  if (chance(perTurn(clamp(SOCIAL.meetPer30d * social * lonely * room, 0, 1)))) meetSomeone()
+}
 
 // ===================== 한 턴 =====================
 function turn() {
   day += DT
-  for (const r of rels) updateRel(r)
+  actionPoints = apMax()
+  asksLeft = interactive && chance(CFG.CONTACT_ASK_TURN_CHANCE) ? 1 : 0
+  planContacts()
+  for (const r of [...rels]) updateRel(r)
+  socialStep()
+  arrivalStep()
   questStep()
   pregnancyStep()
+  economyStep()
   childStep()
   lifeStep()
+  if (day % 365 < DT) compact()
+}
+
+// 오래전에 멀어지거나 세상을 떠난 "남"은 저장에서 지운다 (가족, 배우자였던 사람, 부모인 사람은 남김).
+// 수백 년을 흘려도 저장 크기가 계속 커지지 않게 하려는 것. 선택 대기 중에는 건드리지 않는다.
+const FORGET_AFTER_DAYS = 5 * 365
+function compact() {
+  if (pendingQueue.length) return
+  const keep = new Set([player.id, ...(player.spouses ?? [])])
+  for (const p of people.values()) for (const id of p.parents) keep.add(id)
+  if (pregnancy) { keep.add(pregnancy.bearer.id); keep.add(pregnancy.other.id) }
+  for (let i = rels.length - 1; i >= 0; i--) {
+    const r = rels[i]
+    if ((r.stage !== 'gone' && r.stage !== 'deceased') || day - (r.endedDay ?? day) < FORGET_AFTER_DAYS) continue
+    const B = other(r)
+    if (keep.has(B.id) || B.gen !== 1 || B.fixed) continue
+    rels.splice(i, 1)
+    people.delete(B.id)
+  }
+}
+
+// ===================== 결정 처리 =====================
+const tpl = (text, v = {}) => fixJosa((text ?? '').replace(/\{name\}/g, v.name ?? '').replace(/\{me\}/g, player.name).replace(/\{child\}/g, v.child ?? ''))
+function decisionChoices(q) {
+  const target = people.get(q.targetId)
+  const d = DECISIONS[q.key]?.choices ?? {}
+  if (q.key === 'quest' || q.key === 'convert') {
+    const st = target && chainState(q.key, q.targetId)
+    if (!st) return [{ id: 'ok', text: '넘어간다' }]
+    return stepChoices(chainOf(q.key), st).map((c) => ({ id: c.id, text: tpl(c.text ?? c.id, { name: target.name }) }))
+  }
+  if (q.key === 'childImmortal') {
+    const out = []
+    if (player.immortal && gen2Slots() < SLOTS.gen2) out.push({ id: 'convert', text: tpl(d.convert ?? '곁에 남아 달라고 부탁한다', { child: target.name }) })
+    out.push({ id: 'release', text: tpl(d.release ?? '자기 길을 가도록 보내 준다', { child: target.name }) })
+    return out
+  }
+  if (q.key === 'familySplit') return [{ id: 'keep', text: tpl(d.keep ?? '아이는 내가 키운다', { name: target?.name }) }, { id: 'send', text: tpl(d.send ?? '함께 보낸다', { name: target?.name }) }]
+  return [{ id: 'ok', text: '넘어간다' }]
+}
+function decisionInfo(q) {
+  const target = people.get(q.targetId)
+  if (q.key === 'quest' || q.key === 'convert') {
+    const st = target && chainState(q.key, q.targetId)
+    const chain = chainOf(q.key)
+    const stepText = st ? chain.steps[st.stage].text : ''
+    return { title: q.key === 'quest' ? `영생의 길 (${(st?.stage ?? 0) + 1}/${chain.steps.length}단계)` : `${target?.name}의 전환 의식`, text: tpl(stepText, { name: target?.name }) }
+  }
+  if (q.key === 'childImmortal') return { title: target.name, text: tpl(DECISIONS.childImmortal?.text ?? '{child}이(가) 어른이 되었다.', { child: target.name }) }
+  if (q.key === 'familySplit') return { title: '가족', text: tpl(DECISIONS.familySplit?.text ?? '{name}와(과) 갈라서게 되었다.', { name: target?.name }) }
+  return { title: '지금', text: '' }
+}
+function resolveDecision(q, choiceId) {
+  const target = people.get(q.targetId)
+  if (q.key === 'quest' || q.key === 'convert') return target && resolveChain(q.key, target, choiceId)
+  if (q.key === 'childImmortal') {
+    target.asking = false
+    if (choiceId === 'convert' && player.immortal && gen2Slots() < SLOTS.gen2) convertChild(target)
+    else independence(target)
+    return
+  }
+  if (q.key === 'familySplit') {
+    const kids = q.data.childIds.map((id) => people.get(id)).filter((c) => c && c.status === 'resident')
+    familySplit(kids, target, choiceId === 'keep')
+  }
+}
+
+// ===================== 플레이어 행동 (data/actions.json) =====================
+let actionPoints = ACT.perTurn[curMode] ?? 0
+let parentFocusId = null
+const apMax = () => ACT.perTurn[curMode] ?? 0
+function chanceOf(spec, r) {
+  if (spec === undefined) return 1
+  if (typeof spec === 'number') return spec
+  const ctx = relCtx(r)
+  let p = spec.base
+  for (const [k, v] of Object.entries(spec.per ?? {})) p += v * (ctx[k] ?? 0)
+  return clamp(p, spec.min ?? 0, spec.max ?? 1)
+}
+const oddsWord = (p) => (p >= 1 ? null : p >= 0.75 ? '가능성 높음' : p >= 0.45 ? '해 볼 만함' : p >= 0.2 ? '어려워 보임' : '거의 어려움')
+const noTimeReason = () => (actionPoints <= 0 ? '이번에는 더 할 시간이 없어요' : null)
+function personActions(r) {
+  if (!ACTIVE_STAGES.has(r.stage)) return []
+  const B = other(r)
+  const out = []
+  for (const a of ACT.person) {
+    if (!a.stages.includes(r.stage)) continue
+    if (a.special === 'convertStart') { if (!canConvert(B)) continue }
+    else if (!matches(a.when, relCtx(r), NAMED)) continue
+    const left = a.cooldownDays ? (r.cool?.[a.id] ?? -1e9) + a.cooldownDays - day : 0
+    const cost = ECO ? a.cost ?? 0 : 0
+    const reason = noTimeReason() ?? (left > 0 ? `${Math.max(1, Math.ceil(left / 30))}개월 뒤에 다시 할 수 있어요` : cost > 0 && cost > player.money ? `돈이 모자라요 (${won(cost)})` : null)
+    const boosted = ECO && a.boost && player.inv[a.boost.item] > 0
+    const odds = a.special ? null : oddsWord(clamp(chanceOf(a.chance, r) + (boosted ? a.boost.add : 0), 0, 1))
+    out.push({ id: a.id, label: a.label, ok: !reason, reason, odds: [odds, boosted ? `${ITEM_BY_ID.get(a.boost.item).label} 사용` : null, cost ? won(cost) : null].filter(Boolean).join(' · ') || null })
+  }
+  return out
+}
+function selfActions() {
+  const out = []
+  for (const a of ACT.self ?? []) {
+    if (a.special === 'questStart') {
+      if (player.immortal || player.quest) continue
+      const reason = noTimeReason() ?? (ageOf(player) < QUEST.minAge ? `${QUEST.minAge}세부터 할 수 있어요` : null)
+      out.push({ id: a.id, label: a.label, ok: !reason, reason })
+    }
+  }
+  return out
+}
+function parentChild() {
+  const kids = residentMinors()
+  return kids.find((k) => k.id === parentFocusId) ?? kids[0] ?? null   // 기본은 막내
+}
+function parentingView() {
+  const c = parentChild()
+  if (!c) return null
+  const age = ageOf(c)
+  return {
+    child: personView(c), care: c.care ?? 0,
+    kids: residentMinors().map((k) => ({ id: k.id, name: k.name, age: ageOf(k) })),
+    actions: ACT.parenting.map((a) => {
+      const reason = noTimeReason() ?? (age < (a.minAge ?? 0) ? `${a.minAge}세부터 할 수 있어요` : null)
+      return { id: a.id, label: a.label, ok: !reason, reason }
+    }),
+  }
+}
+const FREE_ACTS = new Set(['buy', 'quit'])   // 시간을 쓰지 않는 행동
+function act(id, targetId, arg) {
+  if (ended) throw new Error('이야기가 끝났습니다')
+  if (pendingQueue.length) throw new Error('먼저 기다리는 선택을 골라 주세요')
+  if (actionPoints <= 0 && !(ECO && FREE_ACTS.has(id))) throw new Error('이번 턴에 쓸 수 있는 행동을 모두 썼습니다')
+  if (ECO && ['work', 'apply', 'quit', 'buy', 'give'].includes(id)) return econAct(id, targetId, arg)
+  const pa = ACT.parenting.find((a) => a.id === id)
+  if (pa) {
+    const c = residentMinors().find((k) => k.id === targetId)
+    if (!c) throw new Error('함께 사는 어린 자녀가 아닙니다')
+    if (ageOf(c) < (pa.minAge ?? 0)) throw new Error(`${pa.minAge}세부터 할 수 있어요`)
+    actionPoints--
+    for (const [ax, d] of Object.entries(pa.traits)) if (chance(0.6)) c.traits[ax] = clamp(c.traits[ax] + d, -10, 10)
+    c.care = (c.care ?? 0) + 1
+    const text = tpl(oneOf(pa.text) ?? `${c.name}: ${pa.label}`, { child: c.name })
+    emit({ kind: 'parenting', line: `[${fmt()}] 🧸 ${text}`, text, tone: 'good', notable: true, personId: c.id })
+    note(c, 'parenting', pa.label)
+    return { success: true, text }
+  }
+  const sa = (ACT.self ?? []).find((a) => a.id === id)
+  if (sa) {
+    const av = selfActions().find((x) => x.id === id)
+    if (!av) throw new Error('지금은 할 수 없는 행동입니다')
+    if (!av.ok) throw new Error(av.reason)
+    actionPoints--
+    if (sa.special === 'questStart') startQuest()
+    return { success: true }
+  }
+  const a = ACT.person.find((x) => x.id === id)
+  if (!a) throw new Error(`알 수 없는 행동 "${id}"`)
+  const r = rels.find((x) => other(x).id === targetId)
+  if (!r) throw new Error('관계가 없는 사람입니다')
+  const av = personActions(r).find((x) => x.id === id)
+  if (!av) throw new Error('지금은 할 수 없는 행동입니다')
+  if (!av.ok) throw new Error(av.reason)
+  actionPoints--
+  r.cool ??= {}
+  r.cool[id] = day
+  if (a.special === 'convertStart') { startConvert(other(r)); return { success: true } }
+  let add = 0
+  if (ECO) {
+    player.money -= a.cost ?? 0
+    if (a.boost && player.inv[a.boost.item] > 0) { player.inv[a.boost.item]--; add = a.boost.add }   // 반지 같은 물건은 쓰면 사라진다
+  }
+  const ok = chance(clamp(chanceOf(a.chance, r) + add, 0, 1))
+  const res = ok ? a.success : a.fail
+  let text = ''
+  if (res?.text) {
+    text = renderText(oneOf(res.text), r)
+    emit({ kind: 'action', line: `[${fmt()}] 🙋 ${a.id}${ok ? '' : ' (실패)'}: ${text}`, text, tone: ok ? 'good' : 'bad', notable: true, partnerId: other(r).id, partnerName: other(r).name })
+  }
+  applyEffects(res?.effects, r)
+  return { success: ok, text }
+}
+
+// ===================== 돈, 직업, 상점 (data/economy.json) =====================
+// 돈은 주인공 한 사람의 통장(player.money). 한 달마다 월급과 배우자 수입이 들어오고 생활비와 아이 양육비가 나간다.
+function ensureEcon(p) {
+  if (!ECO) return
+  p.money ??= ECO.startMoney
+  p.job ??= null
+  p.inv ??= {}
+  p.comfort ??= 0
+  p.owned ??= []
+  p.applyCool ??= {}
+}
+const won = (n) => `${Math.round(n)}${ECO.unit}`
+const jobNpcRel = (j) => (j?.npc ? rels.find((r) => other(r).npcId === j.npc && ACTIVE_STAGES.has(r.stage) && r.stage !== 'estranged') ?? null : null)
+const jobOpen = (j) => !j.npc || !!jobNpcRel(j)    // 가게 주인(주요 인물)이 마을에 있고 사이가 틀어지지 않아야 일자리가 보인다
+const hireChance = (j) => clamp(j.hire.base + Object.entries(j.hire.per ?? {}).reduce((a, [ax, v]) => a + v * player.traits[ax], 0), 0.05, 0.95)
+const curJob = () => (player.job ? JOB_BY_ID.get(player.job.id) : null)
+const jobLevel = () => curJob().levels[player.job.level]
+function monthlyFlow() {
+  const pay = player.job ? jobLevel().pay : 0
+  const spouse = partnerRel()?.stage === 'spouse' ? ECO.spouseIncomePer30d : 0
+  // 버는 만큼 씀씀이도 커진다: 생활비를 넘는 수입의 lifestyleShare만큼이 생활비에 더해진다
+  const cost = ECO.livingPer30d + ECO.childPer30d * residentMinors().length + (ECO.lifestyleShare ?? 0) * Math.max(0, pay + spouse - ECO.livingPer30d)
+  return { pay, spouse, income: pay + spouse, cost }
+}
+function hire(j) {
+  player.job = { id: j.id, level: 0, perf: 0, since: day, levelSince: day }
+  say(`💼 ${j.place}에서 ${j.levels[0].title}(으)로 일하게 됐다 (한 달 ${won(j.levels[0].pay)})`, `${j.place}에서 ${j.levels[0].title}(으)로 일하게 됐다.`, { kind: 'job', tone: 'good' })
+  note(player, 'job', `${j.place} ${j.levels[0].title}`)
+}
+function leaveJob(text) {
+  const j = curJob()
+  player.job = null
+  emit({ kind: 'job', line: `[${fmt()}] 💼 ${text}`, text: fixJosa(text), tone: 'calm', notable: true })
+  note(player, 'job', `${j.place}을(를) 그만둠`)
+}
+// 받는 사람의 취향: 주요 인물은 economy.json의 loved/hated, 그 밖의 사람은 사람마다 정해진 숨은 취향(난수를 쓰지 않음)
+function tasteOf(B, it) {
+  if (B.npcId) return it.loved?.includes(B.npcId) ? 'loved' : it.hated?.includes(B.npcId) ? 'hated' : 'liked'
+  let h = 0
+  for (const ch of `${B.id}:${it.id}`) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0
+  h = (h ^ (h >>> 13)) % 10
+  return h < 2 ? 'loved' : h < 3 ? 'hated' : 'liked'
+}
+function economyStep() {
+  if (!ECO) return
+  const k = DT / 30
+  const f = monthlyFlow()
+  player.money += (f.income - f.cost) * k
+  if (!interactive && !player.job && ageOf(player) < 65 && chance(perTurn(0.4))) {   // 시뮬레이션 봇: 일자리를 찾아 지원한다
+    const open = ECO.jobs.filter((j) => jobOpen(j) && ageOf(player) >= (j.minAge ?? 0))
+    const j = open.length ? pick(open) : null
+    if (j && chance(hireChance(j))) hire(j)
+  }
+  const j = curJob()
+  if (j) {
+    if (!jobOpen(j)) leaveJob(`${j.place} 사정으로 일을 그만두게 됐다.`)
+    else {
+      const wk = ECO.work
+      player.job.perf = clamp(player.job.perf + 0.12 * k * (1 + player.traits.계획성 / 20), -10, 30)
+      const lv = player.job.level
+      if (lv + 1 < j.levels.length && day - player.job.levelSince >= wk.promoteAfterDays && player.job.perf >= wk.perfPerLevel * (lv + 1) && chance(perTurn(wk.promotePer30d))) {
+        player.job.level++; player.job.levelSince = day
+        const t = j.levels[player.job.level]
+        say(`📈 ${j.place}에서 ${t.title}(으)로 올라갔다 (한 달 ${won(t.pay)})`, `${j.place}에서 ${t.title}(으)로 올라갔다. 월급이 ${won(t.pay)}이(가) 됐다.`, { kind: 'job', tone: 'good' })
+        note(player, 'job', `${t.title}(으)로 승진`)
+      }
+      const r = jobNpcRel(j)
+      if (r && chance(perTurn(wk.contactPer30d))) contactOnce(r)          // 같이 일하면 자주 마주친다
+      if (chance(perTurn(wk.eventPer30d))) fireHook('work', r)
+    }
+  }
+  if (chance(perTurn(ECO.lifeEventPer30d))) fireHook('life', null)
+  const pr = partnerRel()
+  if (pr && player.comfort) pr.short = clamp(pr.short + player.comfort * 0.4 * k, -100, 100)   // 아늑한 집은 함께 사는 사람의 기분을 조금씩 올린다
+  if (pr && player.money < 0) pr.short = clamp(pr.short - 0.8 * k, -100, 100)                 // 빚이 있으면 집안 분위기가 조금씩 가라앉는다
+  if (player.money < 0 && !player.broke) {
+    player.broke = true
+    if (!fireHook('broke', null)) say(`💸 통장 잔고가 바닥났다`, '통장 잔고가 바닥났다.', { kind: 'money', tone: 'bad' })
+  } else if (player.money >= 0) player.broke = false
+}
+// 경제 행동: 열심히 일하기(시간 1), 지원하기(시간 1), 그만두기, 사기, 선물 주기(시간 1)
+function econAct(id, targetId, arg) {
+  if (id === 'work') {
+    const j = curJob()
+    if (!j) throw new Error('지금은 일이 없어요')
+    actionPoints--
+    player.job.perf = clamp(player.job.perf + 1, -10, 30)
+    const bonus = Math.round(jobLevel().pay * ECO.work.hardWorkBonus)
+    player.money += bonus
+    const text = fixJosa(renderText(oneOf(j.work) ?? '{job}에서 하루 종일 땀 흘려 일했다.', jobNpcRel(j)) + ` (+${won(bonus)})`)
+    emit({ kind: 'job', line: `[${fmt()}] 💼 ${text}`, text, tone: 'good', notable: false })
+    if (chance(0.3)) fireHook('work', jobNpcRel(j))
+    return { success: true, text }
+  }
+  if (id === 'apply') {
+    const j = JOB_BY_ID.get(arg)
+    const v = jobsView().find((x) => x.id === arg)
+    if (!j || !v) throw new Error('지금은 지원할 수 없는 일자리예요')
+    if (!v.ok) throw new Error(v.reason)
+    actionPoints--
+    player.applyCool[j.id] = day
+    if (!chance(hireChance(j))) {
+      const text = fixJosa(`${j.place}에 지원했지만 이번엔 연락이 오지 않았다.`)
+      emit({ kind: 'job', line: `[${fmt()}] 💼 ${text}`, text, tone: 'bad', notable: true })
+      return { success: false, text }
+    }
+    if (player.job) leaveJob(`${curJob().place}을(를) 그만뒀다.`)
+    hire(j)
+    return { success: true, text: fixJosa(`${j.place}에서 ${j.levels[0].title}(으)로 일하게 됐다!`) }
+  }
+  if (id === 'quit') {
+    if (!player.job) throw new Error('지금은 일이 없어요')
+    const text = fixJosa(`${curJob().place}을(를) 그만뒀다.`)
+    leaveJob(text)
+    return { success: true, text }
+  }
+  if (id === 'buy') {
+    const it = ITEM_BY_ID.get(arg)
+    const v = shopView().find((x) => x.id === arg)
+    if (!it || !v) throw new Error('없는 물건이에요')
+    if (!v.ok) throw new Error(v.reason)
+    player.money -= it.price
+    let text = `${it.label}을(를) 샀다 (-${won(it.price)})`
+    if (it.cat === 'gift' || it.cat === 'ring') player.inv[it.id] = (player.inv[it.id] ?? 0) + 1
+    else if (it.cat === 'home') { player.owned.push(it.id); player.comfort += it.comfort; text += '. 집이 조금 더 아늑해졌다' }
+    else {
+      const who = it.cat === 'kid' ? parentChild() : player
+      for (const [ax, d] of Object.entries(it.traits)) who.traits[ax] = clamp(who.traits[ax] + d, -10, 10)
+      if (it.cat === 'kid') { who.care = (who.care ?? 0) + 1; note(who, 'parenting', it.label); text = `${who.name}에게 ${it.label} (-${won(it.price)})` }
+      else note(player, 'self', it.label)
+    }
+    text = fixJosa(text)
+    emit({ kind: 'shop', line: `[${fmt()}] 🛍 ${text}`, text, tone: 'calm', notable: false })
+    return { success: true, text }
+  }
+  if (id === 'give') {
+    const it = ITEM_BY_ID.get(arg)
+    const r = rels.find((x) => other(x).id === targetId)
+    if (!it || !(player.inv[it.id] > 0)) throw new Error('가지고 있지 않은 물건이에요')
+    if (!r || !ACTIVE_STAGES.has(r.stage) || r.stage === 'estranged') throw new Error('지금은 선물을 줄 수 없는 사이예요')
+    actionPoints--
+    player.inv[it.id]--
+    const B = other(r)
+    const taste = tasteOf(B, it)
+    const appeal = it.appeal ?? 3
+    applyEffects(taste === 'loved' ? [{ short: appeal * 2 + 4 }, { bond: 3 }] : taste === 'hated' ? [{ short: -(appeal + 3) }] : [{ short: appeal }, { bond: 1 }], r)
+    ;(r.gifted ??= {})[it.id] = taste
+    const text = renderText(oneOf(ECO.giftTexts[taste]), r, { item: it.label })
+    emit({ kind: 'action', line: `[${fmt()}] 🎁 ${it.id} → ${B.name} (${taste}): ${text}`, text, tone: taste === 'hated' ? 'bad' : 'good', notable: true, partnerId: B.id, partnerName: B.name })
+    return { success: taste !== 'hated', text }
+  }
+  return null
+}
+function jobsView() {
+  return ECO.jobs.filter(jobOpen).map((j) => {
+    const left = (player.applyCool[j.id] ?? -1e9) + 60 - day
+    const cur = player.job?.id === j.id
+    const reason = cur ? '지금 하는 일' : ageOf(player) < (j.minAge ?? 0) ? `${j.minAge}세부터 지원할 수 있어요` : left > 0 ? `${Math.ceil(left / 30)}개월 뒤에 다시 지원할 수 있어요` : noTimeReason()
+    return { id: j.id, label: j.label, place: j.place, desc: j.desc ?? '', title: j.levels[0].title, pay: j.levels[0].pay, top: j.levels[j.levels.length - 1].pay, odds: oddsWord(hireChance(j)) ?? '확실함', ok: !reason, reason, current: cur, npcName: j.npc ? other(jobNpcRel(j)).name : null }
+  })
+}
+function shopView() {
+  const kid = parentChild()
+  return ECO.shop.map((it) => {
+    const owned = it.cat === 'home' && player.owned.includes(it.id)
+    const reason = owned ? '이미 있어요' : it.cat === 'kid' && !kid ? '함께 사는 어린 자녀가 없어요' : player.money < it.price ? '돈이 모자라요' : null
+    return { id: it.id, label: it.label, price: it.price, cat: it.cat, desc: it.desc ?? '', ok: !reason, reason, have: player.inv[it.id] ?? 0, forChild: it.cat === 'kid' && kid ? kid.name : null }
+  })
+}
+// 인물 카드의 선물 목록: 가진 선물과, 알고 지낸 만큼의 취향 힌트
+function giftsFor(r) {
+  if (!ECO || !ACTIVE_STAGES.has(r.stage) || r.stage === 'estranged') return []
+  const B = other(r)
+  return Object.entries(player.inv).filter(([id, n]) => n > 0 && ITEM_BY_ID.get(id)?.cat === 'gift').map(([id, n]) => {
+    const it = ITEM_BY_ID.get(id)
+    const known = r.gifted?.[id] ?? (B.npcId && r.peak >= 30 ? tasteOf(B, it) : null)
+    return { id, label: it.label, count: n, hint: known === 'loved' ? '좋아할 것 같다' : known === 'hated' ? '별로 안 좋아할 것 같다' : null, ok: !noTimeReason(), reason: noTimeReason() }
+  })
+}
+function economyView() {
+  if (!ECO) return null
+  const f = monthlyFlow()
+  const j = curJob()
+  return {
+    unit: ECO.unit, money: Math.round(player.money), ...f, net: f.income - f.cost, comfort: player.comfort,
+    job: j ? {
+      id: j.id, label: j.label, place: j.place, title: jobLevel().title, pay: jobLevel().pay, level: player.job.level + 1, levels: j.levels.length,
+      perf: Math.round(player.job.perf), next: j.levels[player.job.level + 1]?.title ?? null, npcName: jobNpcRel(j) ? other(jobNpcRel(j)).name : null,
+    } : null,
+    workReason: noTimeReason(), jobs: jobsView(), shop: shopView(),
+    inventory: Object.entries(player.inv).filter(([, n]) => n > 0).map(([id, n]) => ({ id, label: ITEM_BY_ID.get(id)?.label ?? id, count: n })),
+  }
+}
+function setParentFocus(id) {
+  if (!residentMinors().some((k) => k.id === id)) throw new Error('함께 사는 어린 자녀가 아닙니다')
+  parentFocusId = id
 }
 
 // ===================== 화면용 데이터 (순수 JSON) =====================
@@ -705,6 +1393,13 @@ const mixHex = (a, b, t) => {
 }
 const childrenOf = (p) => [...people.values()].filter((c) => c.parents.includes(p.id) && c.parents[0] === p.id || (c.parents.includes(p.id) && p.id === player.id)).sort((a, b) => a.born - b.born)
 
+// 사람마다 고정된 생김새 번호 (난수를 쓰지 않아서 시드 진행에 영향이 없다): 머리 모양, 옷 색, 옷깃
+function styleOf(p) {
+  let h = (Math.imul(p.id, 2654435761) ^ (p.born | 0)) >>> 0
+  h = Math.imul(h ^ (h >>> 13), 0x5bd1e995) >>> 0
+  h = (h ^ (h >>> 15)) >>> 0
+  return { hairStyle: h % 4, cloth: (h >>> 4) % 8, collar: (h >>> 9) % 4 }
+}
 function avatarOf(p) {
   const age = p.diedAge ?? p.lastSeenAge ?? ageOf(p)
   let hair = HAIR_HEX[dominant(p.genes.hair, HAIR)]
@@ -713,26 +1408,42 @@ function avatarOf(p) {
   return {
     hair, eye: EYE_HEX[dominant(p.genes.eye, EYE)], skin: mixHex('#F7DFCB', '#8C5A3A', p.genes.skin),
     gender: p.gender, life: age < 3 ? 'baby' : age < CFG.ADULT_AGE ? 'child' : age >= 60 ? 'elder' : 'adult',
+    grey: age >= 55, ...styleOf(p),
   }
 }
 function personView(p) {
   const age = p.diedAge ?? p.lastSeenAge ?? ageOf(p)
   return {
     id: p.id, name: p.name, gender: p.gender, age, gen: p.gen, status: p.status, statusKo: p.gen >= 3 && p.status === 'independent' ? '손주 세대' : STATUS_KO[p.status],
-    immortal: p.immortal, innate: p.innate, married: p.married, parents: [...p.parents],
+    immortal: p.immortal, innate: p.innate, married: p.married, parents: [...p.parents], adopted: !!p.adopted,
     traits: AXES.map((a) => ({ axis: a, value: p.traits[a] + 0 })), inherited: p.inherited ? { ...p.inherited } : null,
     look: look(p), avatar: avatarOf(p), stageLabel: p.status === 'resident' ? stageLabel(ageOf(p)) : null,
     quest: p.quest ? { stage: p.quest.stage, total: QUEST.steps.length } : null,
+    conv: p.conv ? { stage: p.conv.stage, total: CONVERT.steps.length } : null,
+    fixed: !!p.fixed, bio: NPC_BY_ID.get(p.npcId)?.bio ?? p.bio ?? '', care: p.care ?? 0, twin: p.twin ? (people.get(p.twin)?.name ?? null) : null, identical: !!p.identical,
+    ...profileOf(p),
   }
 }
+// 주요 인물(npcs.json)의 설정. 비밀은 전용 이벤트(flag:secret)로 알게 되거나 유대가 SECRET_BOND에 이르면 보인다
+function profileOf(p) {
+  const n = NPC_BY_ID.get(p.npcId)
+  if (!n) return {}
+  const r = rels.find((x) => x.b === p.id)
+  const known = !!r && (r.flags?.secret || r.peak >= CFG.SECRET_BOND)
+  return { tagline: n.tagline ?? '', speech: n.speech ?? '', likes: n.likes ?? [], dislikes: n.dislikes ?? [], secret: n.secret && known ? renderText(n.secret, null) : null, hasSecret: !!n.secret }
+}
 const moodOf = (s) => (s >= 12 ? '들떠 있음' : s >= 4 ? '좋음' : s > -4 ? '평온' : s > -12 ? '서먹함' : '냉랭함')
+const VIEW_ORDER = ['spouse', 'lover', 'friend', 'acquaintance', 'stranger', 'estranged', 'deceased']
 function relationsView() {
-  return rels.map((r) => {
+  // 멀어진 사람은 목록에서 빠지고, 세상을 떠난 사람은 연인·배우자였을 때만 남긴다
+  const shown = rels.filter((r) => r.stage !== 'gone' && (r.stage !== 'deceased' || r.fixed || r.prevStage === 'spouse' || r.prevStage === 'lover'))
+  return shown.sort((x, y) => VIEW_ORDER.indexOf(x.stage) - VIEW_ORDER.indexOf(y.stage) || (x.since ?? 0) - (y.since ?? 0)).map((r) => {
     const B = other(r)
     return {
       id: B.id, name: B.name, stage: r.stage, stageKo: STAGE_KO[r.stage], romance: r.romance,
-      bond: Math.round(r.bond), short: Math.round(r.short), peak: Math.round(r.peak), mood: moodOf(r.short),
-      resent: Math.round(r.resent?.[B.id] ?? 0), focus: focusId === B.id, person: personView(B),
+      bond: Math.round(r.bond) + 0, short: Math.round(r.short) + 0, peak: Math.round(r.peak) + 0, mood: moodOf(r.short),
+      resent: Math.round(r.resent?.[B.id] ?? 0), focus: focusId === B.id, person: personView(B), isNew: !r.fixed && day - (r.since ?? 0) < 120,
+      fixed: !!r.fixed, actions: personActions(r), gifts: giftsFor(r),
     }
   })
 }
@@ -745,9 +1456,11 @@ function seasonOf() {
 function pendingView() {
   const q = pendingQueue[0]
   if (!q) return null
+  if (q.type === 'decision') return { type: 'decision', key: q.key, partnerId: null, partnerName: null, ...decisionInfo(q), choices: decisionChoices(q), count: pendingQueue.length }
   const ctx = relCtx(q.r)
   return {
-    eventId: q.ev.id, hook: q.ev.hook ?? 'contact', partnerId: q.r ? other(q.r).id : null, partnerName: q.r ? other(q.r).name : null,
+    type: 'event', eventId: q.ev.id, hook: q.ev.hook ?? 'contact', partnerId: q.r ? other(q.r).id : null, partnerName: q.r ? other(q.r).name : null,
+    title: q.r ? fixJosa(`${other(q.r).name}와(과)`) : '지금',
     text: renderText(pickText(q.ev.text, ctx, NAMED), q.r, q.extra),
     choices: q.avail.map((c) => ({ id: c.id, text: renderText(pickText(c.text, ctx, NAMED), q.r, q.extra) })),
     count: pendingQueue.length,
@@ -760,6 +1473,7 @@ function snapshot() {
     mode: curMode, dt: DT, over: ended, focusId, pregnant: !!pregnancy,
     player: personView(player), relations: relationsView(), tree: treeNode(player),
     pending: pendingView(), stats: { ...stats },
+    ap: { left: actionPoints, max: apMax() }, selfActions: selfActions(), parenting: parentingView(), interactive, economy: economyView(),
   }
 }
 
@@ -767,6 +1481,14 @@ function snapshot() {
 function choose(choiceId) {
   const q = pendingQueue[0]
   if (!q) throw new Error('대기 중인 선택이 없습니다')
+  if (q.type === 'decision') {
+    const list = decisionChoices(q)
+    if (!list.some((c) => c.id === choiceId)) throw new Error(`선택지 "${choiceId}"가 없습니다 (가능: ${list.map((c) => c.id).join(', ')})`)
+    pendingQueue.shift()
+    evStats.chosen++
+    resolveDecision(q, choiceId)
+    return
+  }
   const picked = q.avail.find((c) => c.id === choiceId)
   if (!picked) throw new Error(`선택지 "${choiceId}"가 없습니다 (가능: ${q.avail.map((c) => c.id).join(', ')})`)
   pendingQueue.shift()
@@ -786,7 +1508,7 @@ function setMode(m) {
 }
 function setFocus(id) {
   if (id == null) { focusId = null; return }
-  if (!rels.some((r) => other(r).id === id)) throw new Error('관계가 없는 사람입니다')
+  if (!activeRels().some((r) => other(r).id === id)) throw new Error('관계가 없는 사람입니다')
   focusId = focusId === id ? null : id
 }
 const personLog = (id) => (people.get(id)?.log ?? []).map((l) => ({ ...l }))
@@ -795,29 +1517,34 @@ const personLog = (id) => (people.get(id)?.log ?? []).map((l) => ({ ...l }))
 const json = (v) => JSON.parse(JSON.stringify(v))
 function exportState() {
   return json({
-    v: 1, seed: SEED, day, rngState, mode: curMode, tone, nextId, nameIdx, logSeq, ended, focusId, playerId: player.id,
+    v: 2, seed: SEED, day, rngState, recentEv, actionPoints, parentFocusId, mode: curMode, tone, nextId, nameIdx, logSeq, ended, focusId, playerId: player.id,
     pregnancy: pregnancy ? { ...pregnancy, bearer: pregnancy.bearer.id, other: pregnancy.other.id } : null,
-    people: [...people.values()], rels, stats, evStats, logs,
-    pending: pendingQueue.map((q) => ({ evId: q.ev.id, rel: q.r ? rels.indexOf(q.r) : -1, childId: q.extra?.child?.id ?? null, delta: q.extra?.delta ?? 0 })),
+    people: [...people.values()], rels, stats, evStats, logs: logs.map(({ line, ...e }) => e),   // line은 CLI 전용이라 저장하지 않는다
+    pending: pendingQueue.map((q) => (q.type === 'decision'
+      ? { type: 'decision', key: q.key, targetId: q.targetId, data: q.data ?? null }
+      : { type: 'event', evId: q.ev.id, rel: q.r ? rels.indexOf(q.r) : -1, childId: q.extra?.child?.id ?? null, twinId: q.extra?.twin?.id ?? null, delta: q.extra?.delta ?? 0 })),
   })
 }
 function importState(s) {
-  if (!s || s.v !== 1) throw new Error('알 수 없는 저장 형식입니다')
+  if (!s || (s.v !== 1 && s.v !== 2)) throw new Error('알 수 없는 저장 형식입니다')
   s = json(s)
-  day = s.day; rngState = s.rngState; tone = s.tone; nextId = s.nextId; nameIdx = s.nameIdx; logSeq = s.logSeq; ended = s.ended; focusId = s.focusId
+  day = s.day; rngState = s.rngState; recentEv.length = 0; recentEv.push(...(s.recentEv ?? [])); tone = s.tone; nextId = s.nextId; nameIdx = s.nameIdx; logSeq = s.logSeq; ended = s.ended; focusId = s.focusId
   setMode(s.mode)
+  actionPoints = s.actionPoints ?? apMax(); parentFocusId = s.parentFocusId ?? null
   people.clear(); for (const p of s.people) people.set(p.id, p)
   player = people.get(s.playerId)
-  rels.length = 0; rels.push(...s.rels)
+  ensureEcon(player)   // 경제가 생기기 전 저장도 불러올 수 있게
+  rels.length = 0; rels.push(...s.rels.map((r) => ({ since: 0, ...r })))
   pregnancy = s.pregnancy ? { ...s.pregnancy, bearer: people.get(s.pregnancy.bearer), other: people.get(s.pregnancy.other) } : null
   Object.keys(stats).forEach((k) => delete stats[k]); Object.assign(stats, s.stats)
   Object.assign(evStats, s.evStats)
   logs.length = 0; logs.push(...s.logs)
   pendingQueue.length = 0
   for (const q of s.pending) {
+    if (q.type === 'decision') { pendingQueue.push({ type: 'decision', key: q.key, targetId: q.targetId, data: q.data ?? undefined }); continue }
     const ev = EVENT_BY_ID.get(q.evId); const r = q.rel >= 0 ? rels[q.rel] : null
-    const extra = { delta: q.delta, ...(q.childId ? { child: people.get(q.childId) } : {}) }
-    pendingQueue.push({ ev, r, extra, avail: (ev.choices ?? []).filter((c) => matches(c.when, relCtx(r), NAMED)) })
+    const extra = { delta: q.delta, ...(q.childId ? { child: people.get(q.childId) } : {}), ...(q.twinId ? { twin: people.get(q.twinId) } : {}) }
+    pendingQueue.push({ type: 'event', ev, r, extra, avail: (ev.choices ?? []).filter((c) => matches(c.when, relCtx(r), NAMED)) })
   }
 }
 
@@ -858,7 +1585,7 @@ function reportLines() {
 }
 
 return {
-  advance: advanceTurn, choose, setMode, setFocus, snapshot, personLog, exportState, importState,
+  advance: advanceTurn, choose, act, setParentFocus, setMode, setFocus, snapshot, personLog, exportState, importState,
   headerLines, progressLine, debugLine, reportLines,
   get day() { return day }, get over() { return ended }, get logs() { return logs }, get pendingCount() { return pendingQueue.length },
 }

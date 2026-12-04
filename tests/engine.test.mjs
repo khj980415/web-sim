@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createGame } from '../src/engine/engine.js'
 
 const load = (f) => JSON.parse(readFileSync(new URL(`../data/${f}`, import.meta.url), 'utf8'))
-const make = (o = {}) => createGame({ events: load('events.json'), milestones: load('milestones.json'), seed: 3, ...o })
+const make = (o = {}) => createGame({ events: load('events.json'), milestones: load('milestones.json'), npcs: load('npcs.json'), actions: load('actions.json'), economy: load('economy.json'), seed: 3, ...o })
 
 test('같은 시드는 같은 결과 (자동 모드)', () => {
   const run = () => { const g = make(); for (let i = 0; i < 300; i++) g.advance(); return JSON.stringify(g.snapshot()) }
@@ -44,4 +44,267 @@ test('포커스는 관계 id가 있어야 하고 다시 누르면 풀린다', ()
   g.setFocus(id); assert.equal(g.snapshot().focusId, id)
   g.setFocus(id); assert.equal(g.snapshot().focusId, null)
   assert.throws(() => g.setFocus(9999), /관계가 없는/)
+})
+
+test('새 인물이 나타나고, 가까워지지 못한 사람은 떠난다 (목록 인원은 상한을 넘지 않음)', () => {
+  const ms = load('milestones.json')
+  const g = make(); let maxShown = 0
+  for (let i = 0; i < 12 * 30; i++) { g.advance(); maxShown = Math.max(maxShown, g.snapshot().relations.filter((r) => r.stage !== 'deceased' && !r.fixed).length) }
+  const s = g.snapshot()
+  assert.ok(s.stats.met > 0, '새로 만난 사람이 있어야 함')
+  assert.ok(s.stats.parted > 0, '멀어진 사람이 있어야 함')
+  assert.ok(maxShown <= ms.social.maxActive, `곁에 있는 사람 ${maxShown}명 > 상한 ${ms.social.maxActive}`)
+})
+
+test('출생 밸런스: 40년 동안 평균 아이 수(출산+입양)가 1명 이상', () => {
+  let kids = 0
+  for (let seed = 1; seed <= 12; seed++) {
+    const g = make({ seed, playerGender: seed % 2 ? 'F' : 'M' })
+    while (g.day < 40 * 365 && !g.over) g.advance()
+    const st = g.snapshot().stats; kids += st.births + (st.adopted ?? 0)
+  }
+  assert.ok(kids / 12 >= 1, `평균 ${kids / 12}명`)
+})
+
+test('수백 년을 흘려도 오래전에 멀어진 남은 정리되어 저장이 커지지 않는다', () => {
+  const g = make({ mode: 'slow' })
+  while (g.day < 150 * 365 && !g.over) g.advance()
+  const st = g.exportState()
+  assert.ok(st.people.length < 150, `people ${st.people.length}`)
+  assert.ok(JSON.stringify(st).length < 1.5e6)
+})
+
+// 선택을 모두 첫 번째로 고르며 n턴 진행
+// 기다리는 선택이 있으면 모두 첫 번째로 고른다 (행동이 만남을 만들면 인물 장면이 뜰 수 있다)
+const settle = (g) => { while (g.snapshot().pending) g.choose(g.snapshot().pending.choices[0].id) }
+const play = (g, n) => { for (let i = 0; i < n && !g.over; i++) { const r = g.advance(); if (r.blocked) g.choose(g.snapshot().pending.choices[0].id) } }
+
+test('주요 인물: 처음엔 arrive start만 있고, 나머지는 차례로 찾아오며, 떠나지 않는다', () => {
+  const npcs = load('npcs.json').npcs
+  const g = make({ interactive: true })
+  assert.equal(g.snapshot().relations.filter((r) => r.fixed).length, npcs.filter((n) => (n.arrive ?? 'start') === 'start').length)
+  play(g, 600)
+  const s = g.snapshot()
+  const fixed = s.relations.filter((r) => r.fixed)
+  assert.ok(fixed.every((r) => r.stage !== 'gone'))
+  assert.equal(fixed.length, npcs.length, '이웃은 목록에서 빠지지 않음 (세상을 떠나도 남음)')
+})
+
+test('행동: 한 턴에 쓸 수 있는 횟수가 있고, 쓰면 줄고, 턴이 지나면 다시 찬다', () => {
+  const g = make({ interactive: true, mode: 'fast' })
+  const s = g.snapshot()
+  assert.equal(s.ap.left, 3)
+  const target = s.relations.find((r) => r.actions.some((a) => a.id === 'talk'))
+  g.act('talk', target.id); settle(g)
+  assert.equal(g.snapshot().ap.left, 2)
+  g.act('talk', target.id); settle(g); g.act('talk', target.id); settle(g)
+  assert.throws(() => g.act('talk', target.id), /모두 썼습니다/)
+  play(g, 1)
+  assert.equal(g.snapshot().ap.left, 3)
+})
+
+test('행동: 조건이 안 맞으면 목록에 없고, 억지로 하면 오류', () => {
+  const g = make({ interactive: true })
+  const stranger = g.snapshot().relations.find((r) => r.stage === 'stranger')
+  assert.ok(!stranger.actions.some((a) => a.id === 'propose'))
+  assert.throws(() => g.act('propose', stranger.id), /할 수 없는/)
+  assert.throws(() => g.act('없는행동', stranger.id), /알 수 없는 행동/)
+})
+
+test('고백 성공은 연인이 되고, 청혼 성공은 배우자가 된다 (stage 효과)', () => {
+  // 여러 시드에서 친구가 된 사람에게 고백·청혼을 계속 시도해 본다
+  let lover = false, spouse = false
+  for (let seed = 1; seed <= 12 && !spouse; seed++) {
+    const g = make({ interactive: true, seed })
+    for (let t = 0; t < 900 && !spouse && !g.over; t++) {
+      const s = g.snapshot()
+      const r = s.pending ? null : s.relations.find((x) => x.actions.some((a) => a.ok && (a.id === 'confess' || a.id === 'propose')))
+      if (r) {
+        const a = r.actions.find((x) => x.ok && (x.id === 'confess' || x.id === 'propose'))
+        g.act(a.id, r.id)
+        const now = g.snapshot().relations.find((x) => x.id === r.id)?.stage
+        if (now === 'lover') lover = true
+        if (now === 'spouse') spouse = true
+      }
+      play(g, 1)
+    }
+  }
+  assert.ok(lover, '고백 성공이 한 번은 있어야 함')
+  assert.ok(spouse, '청혼 성공이 한 번은 있어야 함')
+})
+
+test('영생의 길: 직접 시작하고, 단계마다 방법을 고르는 결정이 나온다', () => {
+  const g = make({ interactive: true })
+  assert.ok(g.snapshot().selfActions.find((a) => a.id === 'quest' && !a.ok), '나이가 어리면 아직 못 함')
+  let seen = null
+  for (let i = 0; i < 2000 && !g.over && !seen; i++) {
+    const s = g.snapshot()
+    if (!s.pending && s.selfActions.some((a) => a.id === 'quest' && a.ok)) g.act('quest', s.player.id)
+    const r = g.advance()
+    if (r.blocked) {
+      const p = g.snapshot().pending
+      if (p.type === 'decision' && p.key === 'quest') seen = p
+      else g.choose(p.choices[0].id)
+    }
+  }
+  assert.ok(seen, '영생의 길 결정이 나와야 함')
+  assert.deepEqual(seen.choices.map((c) => c.id), ['bold', 'careful', 'quit'])
+  // 결정 대기 중에 저장/불러오기해도 같은 결정이 남아 있다
+  const b = make({ interactive: true, seed: 77 }); b.importState(g.exportState())
+  assert.deepEqual(b.snapshot().pending, g.snapshot().pending)
+  g.choose('quit')
+  assert.equal(g.snapshot().player.quest, null)
+})
+
+test('양육: 아이가 있으면 양육 행동으로 성격이 바뀐다', () => {
+  let done = false
+  for (let seed = 1; seed <= 20 && !done; seed++) {
+    const g = make({ interactive: true, seed })
+    for (let i = 0; i < 1500 && !g.over && !g.snapshot().parenting; i++) play(g, 1)
+    const pv = g.snapshot().parenting
+    if (!pv) continue
+    const before = JSON.stringify(pv.child.traits)
+    for (let k = 0; k < 10; k++) {
+      const s = g.snapshot()
+      if (!s.parenting) break
+      while (g.snapshot().ap.left > 0 && !g.snapshot().pending) g.act('read', s.parenting.child.id)
+      play(g, 1)
+    }
+    const after = g.snapshot().parenting
+    if (after && JSON.stringify(after.child.traits) !== before) done = true
+  }
+  assert.ok(done, '양육으로 성격이 바뀐 아이가 있어야 함')
+})
+
+test('v1 저장(예전 형식)도 불러올 수 있다', () => {
+  const g = make({ interactive: true }); play(g, 50)
+  const s = g.exportState(); s.v = 1; delete s.actionPoints; delete s.parentFocusId
+  for (const q of s.pending) delete q.type
+  const b = make({ interactive: true }); b.importState(s)
+  assert.equal(b.snapshot().day, g.snapshot().day)
+})
+
+test('쌍둥이: 한 번에 둘이 태어나고, 서로를 쌍둥이로 안다', () => {
+  let seen = false
+  for (let seed = 1; seed <= 10 && !seen; seed++) {
+    const g = make({ seed, cfg: { TWIN_CHANCE: 1 } })
+    while (!g.over && g.day < 40 * 365 && !g.snapshot().stats.twins) g.advance()
+    const s = g.snapshot()
+    if (!s.stats.twins) continue
+    const kids = s.tree.children.filter((c) => c.twin)
+    assert.ok(kids.length >= 2)
+    const a = kids[0], b = kids.find((k) => k.name === a.twin)
+    assert.ok(b && b.twin === a.name, '서로를 가리킨다')
+    if (a.identical) { assert.equal(a.gender, b.gender); assert.equal(a.look, b.look) }
+    seen = true
+  }
+  assert.ok(seen, '쌍둥이 확률 1이면 쌍둥이가 태어나야 함')
+})
+
+test('주요 인물 전용 이벤트는 그 사람에게만, once는 한 번만 나온다', () => {
+  const npcOf = new Map(load('events.json').events.filter((e) => e.npc).map((e) => [e.id, e.npc]))
+  const once = new Set(load('events.json').events.filter((e) => e.once).map((e) => e.id))
+  const seen = {}
+  for (let seed = 1; seed <= 4; seed++) {
+    const names = new Map(load('npcs.json').npcs.map((n) => [n.name, n.id]))
+    const g = make({ seed, onLog: (e) => {
+      if (!e.eventId || !npcOf.has(e.eventId)) return
+      assert.equal(names.get(e.partnerName), npcOf.get(e.eventId), `${e.eventId}가 다른 사람(${e.partnerName})에게 나옴`)
+      const k = `${seed}:${e.eventId}`
+      if (once.has(e.eventId)) assert.ok(!seen[k], `${e.eventId}가 두 번 나옴`)
+      seen[k] = true
+    } })
+    while (!g.over && g.day < 20 * 365) g.advance()
+  }
+  assert.ok(Object.keys(seen).length > 20, '전용 이벤트가 충분히 나와야 함')
+})
+
+test('비밀: 처음엔 가려져 있고, 전용 이벤트나 깊은 유대로 알게 된다', () => {
+  const g = make()
+  const first = g.snapshot().relations.filter((r) => r.fixed)
+  assert.ok(first.every((r) => r.person.hasSecret && r.person.secret === null))
+  while (!g.over && g.day < 25 * 365) g.advance()
+  const known = g.snapshot().relations.filter((r) => r.person.secret)
+  assert.ok(known.length > 0)
+  assert.ok(known.every((r) => !r.person.secret.includes('{me}')), '자리표시자가 남지 않음')
+})
+
+test('질문 빈도: 일상 이벤트는 한 턴에 많아야 한 번만 묻는다', () => {
+  const special = new Set(load('events.json').events.filter((e) => e.npc || e.ask || (e.hook ?? 'contact') !== 'contact').map((e) => e.id))
+  const g = make({ interactive: true, mode: 'slow', cfg: { CONTACT_ASK_TURN_CHANCE: 1 } })
+  for (let t = 0; t < 300 && !g.over; t++) {
+    g.advance()
+    let everyday = 0
+    while (g.snapshot().pending) {
+      const p = g.snapshot().pending
+      if (p.type === 'event' && !special.has(p.eventId)) everyday++
+      g.choose(p.choices[0].id)
+    }
+    assert.ok(everyday <= 1, `한 턴에 일상 질문 ${everyday}번`)
+  }
+})
+
+test('경제: 일자리에 붙으면 월급이 들어오고, 그만둘 수 있다', () => {
+  const g = make({ interactive: true, mode: 'fast', cfg: {} })
+  const e0 = g.snapshot().economy
+  assert.equal(e0.money, load('economy.json').startMoney)
+  assert.equal(e0.job, null)
+  let hired = false
+  for (let t = 0; t < 40 && !hired; t++) {
+    const j = g.snapshot().economy.jobs.find((x) => x.ok)
+    if (j && !g.snapshot().pending) hired = g.act('apply', null, j.id).success
+    play(g, 1)
+  }
+  assert.ok(hired, '언젠가는 붙어야 함')
+  settle(g)
+  const e1 = g.snapshot().economy
+  assert.ok(e1.job && e1.income >= e1.job.pay)
+  g.act('quit')
+  assert.equal(g.snapshot().economy.job, null)
+})
+
+test('경제: 사면 돈이 줄고, 선물은 주면 사라지며 취향에 따라 반응이 다르다', () => {
+  const g = make({ interactive: true })
+  const mira = g.snapshot().relations.find((r) => r.name === '미라')
+  const m0 = g.snapshot().economy.money
+  g.act('buy', null, 'freesia'); g.act('buy', null, 'fakeflowers')
+  assert.equal(g.snapshot().economy.money, m0 - 3 - 2)
+  assert.equal(g.snapshot().relations.find((r) => r.id === mira.id).gifts.length, 2)
+  const loved = g.act('give', mira.id, 'freesia'); settle(g)
+  const hated = g.act('give', mira.id, 'fakeflowers'); settle(g)
+  assert.equal(loved.success, true)
+  assert.equal(hated.success, false)
+  assert.equal(g.snapshot().economy.inventory.length, 0)
+  assert.throws(() => g.act('give', mira.id, 'freesia'), /가지고 있지 않은/)
+})
+
+test('경제: 돈이 모자라면 못 사고, 반지는 청혼에 쓰면 사라진다', () => {
+  const g = make({ interactive: true, cfg: {} })
+  assert.ok(!g.snapshot().economy.shop.find((x) => x.id === 'house').ok, '집은 처음엔 못 삼')
+  assert.throws(() => g.act('buy', null, 'house'), /모자라요/)
+  g.act('buy', null, 'ring')
+  assert.equal(g.snapshot().economy.inventory.find((x) => x.id === 'ring').count, 1)
+  // 연인이 생길 때까지 흘려 보고 청혼
+  for (let t = 0; t < 3000 && !g.over; t++) {
+    const s = g.snapshot()
+    const r = !s.pending && s.relations.find((x) => x.actions.some((a) => a.id === 'propose' && a.ok))
+    if (r) {
+      assert.match(r.actions.find((a) => a.id === 'propose').odds, /반지 사용/)
+      g.act('propose', r.id)
+      assert.ok(!g.snapshot().economy.inventory.some((x) => x.id === 'ring'), '쓰면 사라짐')
+      return
+    }
+    play(g, 1)
+  }
+  assert.fail('청혼할 기회가 와야 함')
+})
+
+test('경제: 자동 진행에서도 돈이 오가고 돈 이벤트가 일어난다', () => {
+  let moneyEvents = 0
+  const g = make({ seed: 5, onLog: (e) => { if (e.hook === 'life' || e.hook === 'work') moneyEvents++ } })
+  while (!g.over && g.day < 15 * 365) g.advance()
+  const e = g.snapshot().economy
+  assert.ok(e.job, '봇은 일을 구함')
+  assert.notEqual(e.money, load('economy.json').startMoney)
+  assert.ok(moneyEvents > 5)
 })
