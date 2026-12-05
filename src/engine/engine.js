@@ -1486,9 +1486,7 @@ function tieStep() {
   })
   // 새로 알게 되는 사이
   if (town.length >= 2 && chance(perTurn(TC.meetPer30d ?? 0.5))) {
-    const cap = TC.maxTiesPerPerson ?? 6
-    const count = (p) => ties.filter((t) => t.a === p.id || t.b === p.id).length
-    const free = town.filter((p) => count(p) < cap)
+    const free = town.filter(hasTieRoom)
     const A = free.length ? pick(free) : null
     const cands = A ? free.filter((p) => p !== A && !tieOf(A.id, p.id)) : []
     if (cands.length) makeTie(A, pick(cands))
@@ -1553,11 +1551,14 @@ function jealousyStep(town) {
 }
 const inTownList = (town, p) => town.includes(p) || isPlayersPartner(p.id)
 // 친구가 자기 친구를 소개해 준다: 새 사람이 친구의 친구로 들어온다
+const hasTieRoom = (p) => ties.filter((t) => t.a === p.id || t.b === p.id).length < (TC.maxTiesPerPerson ?? 6)
 function introducedStep(town) {
   const friends = town.filter((p) => { const r = relWith(p.id); return r && STAGE_IDX[r.stage] >= STAGE_IDX.friend && r.stage !== 'estranged' })
   const n = activeRels().filter((r) => !r.fixed).length
   if (!friends.length || n >= SOCIAL.maxActive || !SOCIAL.names?.length || !chance(perTurn(TC.introducedPer30d ?? 0.03))) return
-  const X = pick(friends)
+  const hosts = friends.filter(hasTieRoom)   // 아는 사람이 이미 꽉 찬 친구는 소개해 주지 않는다
+  if (!hosts.length) return
+  const X = pick(hosts)
   const B = meetSomeone({ via: X })
   const t = makeTie(X, B, { aff: randInt(32, 45) })
   t.stage = 'friend'
