@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { matches, pickText, validateEvents, validateMilestones, validateEconomy } from '../src/engine/game-data.js'
+import { matches, pickText, validateEvents, validateMilestones, validateEconomy, validateWishes } from '../src/engine/game-data.js'
 
 const AXES = ['사교성', '다정함', '계획성', '안정성', '호기심', '친밀욕구']
 const STAGES = ['stranger', 'acquaintance', 'friend', 'lover', 'spouse']
@@ -118,4 +118,17 @@ test('검증: economy.json (직업, 상점)', () => {
   assert.throws(() => validateEconomy(d, env), /levels/)
   d = load('economy.json'); d.shop.find((x) => x.cat === 'self').traits = { 용기: 1 }
   assert.throws(() => validateEconomy(d, env), /알 수 없는 성격 축/)
+})
+
+test('검증: wishes.json', () => {
+  const counters = ['talk', 'date', 'parenting', 'work', 'give_loved', 'self_item', 'heart_talk', 'reconcile']
+  validateWishes(load('wishes.json'), { axes: AXES, counters })
+  let d = load('wishes.json'); d.wishes[0].goal = { friendz: { gte: 3 } }
+  assert.match(errorOf(() => validateWishes(d, { axes: AXES, counters })), /알 수 없는 조건 키 "friendz"/)
+  d = load('wishes.json'); d.wishes[0].goal = { 'did:dance': { gte: 1 } }
+  assert.match(errorOf(() => validateWishes(d, { axes: AXES, counters })), /did:dance/)
+  d = load('wishes.json'); d.wishes[0].reward = { traits: { 용기: 1 } }
+  assert.match(errorOf(() => validateWishes(d, { axes: AXES, counters })), /알 수 없는 성격 축 "용기"/)
+  d = load('wishes.json'); d.wishes[1].id = d.wishes[0].id
+  assert.match(errorOf(() => validateWishes(d, { axes: AXES, counters })), /id 중복/)
 })

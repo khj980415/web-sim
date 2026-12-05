@@ -29,6 +29,7 @@ data/events.json, data/milestones.json   게임 데이터 (events.json의 _doc�
 data/economy.json                        돈: 생활비, 직업 12개, 상점 물건, 선물 반응 글 (_doc에 필드 설명)
 data/npcs.json                           직접 쓴 주요 인물 18명 (arrive start 10명 + later 8명, 떠나지 않음)
 data/actions.json                        플레이어 행동, 한 턴 행동 횟수, 양육 행동
+data/wishes.json                         인생 목표(소원) 22개와 설정 (_doc에 필드 설명)
 src/saves.js                             저장 칸 3개, 파일 내보내기/불러오기
 src/engine/game-data.js                  조건 평가·검증 (validateEvents/validateMilestones)
 src/engine/engine.js                     createGame(opts) — Node/브라우저 공용 엔진
@@ -40,7 +41,7 @@ tests/                                   node:test
 - `npm run dev` / `npm run build` / `npm run preview`
 - `node sim.js [seed] [years] [fast|slow]` (EVENTS=1, DEBUG=1, PLAYER_GENDER=M)
 - `npm test` (= `node --test tests/game-data.test.mjs tests/engine.test.mjs`; Node 22에서 `node --test tests/`는 실패)
-- 엔진 API: `advance()`→{over,blocked}, `choose(id)`, `act(행동id, 대상id)`, `setParentFocus(id)`, `setMode`, `setFocus(id)`, `snapshot()`, `personLog(id)`, `exportState()/importState()`, `logs`. interactive:true면 선택지 이벤트가 대기열에 쌓이고 choose 전까지 시간이 멈춤.
+- 엔진 API: `advance()`→{over,blocked}, `choose(id)`, `act(행동id, 대상id)`, `setParentFocus(id)`, `dropWish(id)`, `setMode`, `setFocus(id)`, `snapshot()`, `personLog(id)`, `exportState()/importState()`, `logs`. interactive:true면 선택지 이벤트가 대기열에 쌓이고 choose 전까지 시간이 멈춤.
 - 화면 저장은 localStorage `oraora-slot-1~3`에 exportState(v2)를 자동 저장. 예전 `oraora-save-v1`은 1번 칸으로 옮김. v1 저장도 불러올 수 있음.
 - 대기열(pendingQueue)은 두 종류: type 'event'(이벤트 선택지)와 type 'decision'(quest/convert/childImmortal/familySplit). 자동 시뮬레이션에서는 봇이 바로 고른다.
 
@@ -69,6 +70,8 @@ tests/                                   node:test
 - 상점 37개: gift(인물마다 loved/hated, 무작위 인물은 사람마다 정해진 숨은 취향), ring(청혼 확률 +0.3, 쓰면 사라짐; actions.json의 boost), self(내 성격), home(아늑함 → 배우자 기분), kid(양육 대상 아이 성격). 사는 데는 시간이 안 든다. 선물은 인물 카드에서 준다(시간 1). 잘 아는 주요 인물(유대 최고치 30 이상)이나 한 번 줘 본 물건은 취향 힌트가 보인다. actions.json에 cost(돈) 필드.
 - 시뮬레이션 봇(interactive 아님)은 일자리를 스스로 구한다. 40년 자동: 20년 차 저축 중간값 약 1억 1천만 원.
 - Vue 화면: 시작 화면, 날짜/계절, 시간 컨트롤, 일기장, 선택 카드, 나/관계/가계도, 인물 시트(성격·생애 기록), SVG 아바타(유전자 반영), 함께 보내기(포커스), 이어하기.
+
+- 인생 목표(소원, wishes.json): 나이(age 범위)와 조건(when)이 맞는 소원이 성격(weightBy)에 따라 떠오른다. 시작할 때 2개, 이후 자리가 비면 30일에 12% 확률로 하나(최대 3개). 직접 플레이하면 "품는다/흘려보낸다"를 묻는다(decision key wish). goal은 삶 전체 상태(friends, married, children, money, jobLevel, comfort, secrets 등)나 did:행동id(소원이 생긴 뒤 해낸 횟수, player.counts와 소원별 base로 셈)로 본다. 이루면 일기와 생애 기록, 보상(money, traits). 기간(expireDays)이 지나거나 나이를 넘기면 흐려지고 retryDays 뒤 다시 떠오를 수 있다. 플레이어는 내려놓기(dropWish, 시간 안 씀) 가능. checkWishes는 난수를 쓰지 않아 행동·선택 직후에도 부른다. 화면은 WishPanel.vue.
 
 ## 6. 예정된 작업 / 알려진 한계
 1. 행동 확장: 사람끼리의 관계(친구의 친구, 소개), 선물 종류(likes/dislikes와 연결), 인물끼리의 이야기(오마르의 편지 → 그레타 같은 교차 이벤트).

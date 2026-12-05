@@ -11,7 +11,7 @@ const load = (f) => JSON.parse(readFileSync(new URL(`./data/${f}`, import.meta.u
 const VERBOSE = process.env.EVENTS === '1'
 
 const game = createGame({
-  events: load('events.json'), milestones: load('milestones.json'), npcs: load('npcs.json'), actions: load('actions.json'), economy: load('economy.json'), seed: SEED, mode: MODE,
+  events: load('events.json'), milestones: load('milestones.json'), npcs: load('npcs.json'), actions: load('actions.json'), economy: load('economy.json'), wishes: load('wishes.json'), seed: SEED, mode: MODE,
   playerGender: process.env.PLAYER_GENDER ?? 'F',
   onLog: (e) => { if (!e.verboseOnly || VERBOSE) console.log(e.line) },
 })

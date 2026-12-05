@@ -37,6 +37,8 @@
         <p v-if="playing && snap.pending" class="note">선택을 기다리는 중이에요. 고르면 다시 흘러가요.</p>
       </section>
 
+      <WishPanel v-if="snap.wishes" :view="snap.wishes" :busy="!!snap.pending" @drop="dropWish" />
+
       <EconomyPanel v-if="snap.economy" :view="snap.economy" :busy="!!snap.pending" @act="doAct" @jobs="openPane('jobs')" @shop="openPane('shop')" />
 
       <ParentingPanel v-if="snap.parenting" :view="snap.parenting" :busy="!!snap.pending" @act="doAct" @pick="pickChild" @open="open" />
@@ -83,7 +85,7 @@
         <section v-for="g in feedGroups" :key="g.when" class="diary__month">
           <h2 class="diary__when">{{ g.when }}</h2>
           <ol class="diary__list">
-            <li v-for="e in g.items" :key="e.id" class="line" :class="['is-' + e.tone, { 'is-moment': e.kind === 'moment' }]">
+            <li v-for="e in g.items" :key="e.id" class="line" :class="['is-' + e.tone, { 'is-moment': e.kind === 'moment', 'is-wish': e.kind === 'wish' && e.tone === 'good' }]">
               {{ e.choiceText ? e.text + ' ' + e.choiceText : e.text }}
             </li>
           </ol>
@@ -118,6 +120,7 @@ import milestones from '../data/milestones.json'
 import npcs from '../data/npcs.json'
 import actions from '../data/actions.json'
 import economy from '../data/economy.json'
+import wishes from '../data/wishes.json'
 import { migrateLegacy, listSlots, loadSlot, saveSlot, deleteSlot, downloadState, readStateFile } from './saves.js'
 import ParentingPanel from './components/ParentingPanel.vue'
 import { createGame } from './engine/engine.js'
@@ -129,6 +132,7 @@ import PersonSheet from './components/PersonSheet.vue'
 import EconomyPanel from './components/EconomyPanel.vue'
 import ShopSheet from './components/ShopSheet.vue'
 import JobSheet from './components/JobSheet.vue'
+import WishPanel from './components/WishPanel.vue'
 
 // 사람 목록 묶음: 단계별로 나누고, 사람이 많은 묶음(지인, 새로 만난 사람)은 처음에 접어 둔다
 const GROUPS = [
@@ -143,7 +147,7 @@ const GROUPS = [
 
 export default {
   name: 'App',
-  components: { StartScreen, PersonAvatar, RelationItem, TreeNode, PersonSheet, ParentingPanel, EconomyPanel, ShopSheet, JobSheet },
+  components: { StartScreen, PersonAvatar, RelationItem, TreeNode, PersonSheet, ParentingPanel, EconomyPanel, ShopSheet, JobSheet, WishPanel },
   data() {
     migrateLegacy()
     return { phase: 'start', game: null, snap: null, feed: [], playing: false, timer: null, showMinor: false, feedLimit: 60, sheetId: null, slot: 1, slots: listSlots(), message: '', actResult: null, pane: null }
@@ -183,7 +187,7 @@ export default {
   beforeUnmount() { this.stop() },
   methods: {
     downloadState,
-    make(opts) { return markRaw(createGame({ events, milestones, npcs, actions, economy, interactive: true, ...opts })) },
+    make(opts) { return markRaw(createGame({ events, milestones, npcs, actions, economy, wishes, interactive: true, ...opts })) },
     attach(game, slot) { this.game = game; this.slot = slot; this.message = ''; this.phase = 'play'; this.refresh() },
     startNew({ slot, name, gender }) { this.attach(this.make({ seed: Math.floor(Math.random() * 1e9), playerName: name, playerGender: gender, mode: 'slow' }), slot); this.persist() },
     loadSave(n) {
@@ -241,6 +245,11 @@ export default {
         const r = this.game.act(id, targetId ?? this.snap.player.id, arg)
         this.actResult = r.text ? { success: r.success, text: r.text } : null
       } catch (e) { this.actResult = { success: false, text: e.message } }
+      this.refresh()
+      this.persist()
+    },
+    dropWish(id) {
+      try { this.game.dropWish(id) } catch (e) { this.message = e.message }
       this.refresh()
       this.persist()
     },
