@@ -4,7 +4,7 @@
       <PersonAvatar :avatar="node.avatar" :size="32" bg="var(--surface-2)" />
       <span class="tree__text">
         <strong>{{ node.name }}</strong>
-        <span>{{ node.age }}세, {{ node.statusKo }}<template v-if="node.immortal">, 영생</template></span>
+        <span>{{ node.age }}세, {{ node.statusKo }}<template v-if="node.immortal">, 영생</template><template v-if="node.heir">, 앞 세대 주인공</template></span>
       </span>
     </button>
     <ul v-if="node.children.length" class="tree__list">

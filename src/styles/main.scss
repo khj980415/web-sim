@@ -82,7 +82,8 @@ button { cursor: pointer; }
 .brand { font: 700 15px/1 var(--serif); color: var(--ink-soft); }
 .me { display: flex; gap: 12px; align-items: center;
   &__name { font-weight: 600; font-size: 17px; }
-  &__meta { color: var(--ink-soft); font-size: 13px; } }
+  &__meta { color: var(--ink-soft); font-size: 13px; }
+  &__lineage { color: var(--ink-soft); font-size: 12px; margin-top: 2px; } }
 .block { display: grid; gap: 10px; }
 .block__title { font-size: 13px; font-weight: 600; color: var(--ink-soft); }
 .time { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
