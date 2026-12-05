@@ -32,6 +32,7 @@ data/actions.json                        플레이어 행동, 한 턴 행동 횟
 src/saves.js                             저장 칸 3개, 파일 내보내기/불러오기
 src/engine/game-data.js                  조건 평가·검증 (validateEvents/validateMilestones)
 src/engine/engine.js                     createGame(opts) — Node/브라우저 공용 엔진
+src/engine/diary.js                      일기 정리 digestMonths: 이달의 장면, 사소한 일 한 줄 요약 (순수 함수)
 src/App.vue, src/components/*.vue        Vue 3 화면 (Options API)
 src/styles/main.scss                     전체 스타일
 sim.js                                   CLI 시뮬레이터 (엔진을 불러 씀)
@@ -39,7 +40,7 @@ tests/                                   node:test
 ```
 - `npm run dev` / `npm run build` / `npm run preview`
 - `node sim.js [seed] [years] [fast|slow]` (EVENTS=1, DEBUG=1, PLAYER_GENDER=M)
-- `npm test` (= `node --test tests/game-data.test.mjs tests/engine.test.mjs`; Node 22에서 `node --test tests/`는 실패)
+- `npm test` (= `node --test tests/game-data.test.mjs tests/engine.test.mjs tests/diary.test.mjs`; Node 22에서 `node --test tests/`는 실패)
 - 엔진 API: `advance()`→{over,blocked}, `choose(id)`, `act(행동id, 대상id)`, `setParentFocus(id)`, `setMode`, `setFocus(id)`, `snapshot()`, `personLog(id)`, `exportState()/importState()`, `logs`. interactive:true면 선택지 이벤트가 대기열에 쌓이고 choose 전까지 시간이 멈춤.
 - 화면 저장은 localStorage `oraora-slot-1~3`에 exportState(v2)를 자동 저장. 예전 `oraora-save-v1`은 1번 칸으로 옮김. v1 저장도 불러올 수 있음.
 - 대기열(pendingQueue)은 두 종류: type 'event'(이벤트 선택지)와 type 'decision'(quest/convert/childImmortal/familySplit). 자동 시뮬레이션에서는 봇이 바로 고른다.
@@ -68,6 +69,9 @@ tests/                                   node:test
 - 이벤트 hook work(일터, 전용 사건은 npc), life(상대 없는 생활·돈 사건), broke. 효과 money, perf. 조건 money, employed, job, perf. 결혼식 방식마다 비용, 돈 빌려주기 → 갚음 연쇄.
 - 상점 37개: gift(인물마다 loved/hated, 무작위 인물은 사람마다 정해진 숨은 취향), ring(청혼 확률 +0.3, 쓰면 사라짐; actions.json의 boost), self(내 성격), home(아늑함 → 배우자 기분), kid(양육 대상 아이 성격). 사는 데는 시간이 안 든다. 선물은 인물 카드에서 준다(시간 1). 잘 아는 주요 인물(유대 최고치 30 이상)이나 한 번 줘 본 물건은 취향 힌트가 보인다. actions.json에 cost(돈) 필드.
 - 시뮬레이션 봇(interactive 아님)은 일자리를 스스로 구한다. 40년 자동: 20년 차 저축 중간값 약 1억 1천만 원.
+- 일기 정리(diary.js): 한 달을 "이달의 장면"(무게 점수 상위 1~2개, 두 번째는 60점 이상), 보통 줄, 사소한 일 한 줄 요약("아이코, 미라 외 2명과 자잘한 일 7가지. 즐거운 일 5, 껄끄러운 일 2.", 펼치면 원문)으로 나눈다. 사소한 일 = 플레이어가 고르지 않은 일상 이벤트(logs의 minor). 첫해 한 달 보이는 줄 약 13 → 3~5. 화면은 12달씩 보여 준다.
+- 선택 결과 표시: choose()가 { feedback }을 돌려준다 ("아이코 마음 ++", "유대 +", 돈, 평판, 관계 변화, "나중에 이어질 일"). 고른 직후 6초 동안 날짜 아래에, 그리고 일기 줄 옆에 칩으로 남는다. 숫자 대신 +/++/+++(1~2, 3~5, 6 이상).
+- 지연된 결과(효과 later: { afterDays, text, short?, bond?, money? }): 직접 고른 선택(자동 시뮬레이션은 봇 선택도)에만 생기고, afterDays 뒤 그 사람과의 짧은 장면(logs kind echo)으로 돌아온다. 사이가 끊어졌으면 사라진다. 저장은 관계의 echoes. next 연쇄로 이어진 장면도 from(언제 무엇을 골랐는지)을 갖고, 일기에 "↳ ○월에 고른 일: ..."로 보인다. 지금 일상 선택지 12개에 붙어 있다(다툼, 고양이, 우산, 오해, 모험, 장날, 요리, 보드게임, 밥값).
 - 후계자 플레이(세대 교체): 주인공이 죽으면 어른이 된 자녀(없으면 어른이 된 손주) 중 한 명을 골라 이어 간다(decision succession, "여기서 마친다"도 있음). 영생자는 self 행동 retire("세상 뒤편으로 물러나기")로 스스로 넘길 수 있고, 영생인 배우자는 함께 떠난다(status departed, retired). 물려받는 것: 인연(유대 × HEIR_BOND_SHARE, 단계는 유대에 맞게 낮아지고 연인·배우자는 많아야 친구), 원한(상대 앙금 × HEIR_RESENT_SHARE, 내 앙금 × HEIR_OWN_RESENT_SHARE, 단절 유지), 살아 있는 다른 부모는 "가족"(rel.kin parent/stepparent, fixed, romance 없음), 유산(돈 × (1-INHERIT_TAX), 빚은 안 물려받음), 물건·집 아늑함, 영생 단서. 따로 살며 결혼한 자녀는 배우자가 생기고 어린 아이들이 동거 가족이 된다. 세대는 지금 주인공 기준(영생 슬롯, 손주 세대 표시). 가계도는 처음 주인공(rootId)부터, lineage에 주인공이었던 사람들. hook heir(토큰 {prev}). 여러 세대가 지나면 오래된 곁가지는 pruneOldBranches로 정리. CFG.SUCCESSION=false면 예전처럼 끝난다. 100세 이상에서 사망 확률이 NaN이 되던 문제와 주인공 사망 시 첫 관계가 사별로 바뀌던 문제도 고쳤다.
 - Vue 화면: 시작 화면, 날짜/계절, 시간 컨트롤, 일기장, 선택 카드, 나/관계/가계도, 인물 시트(성격·생애 기록), SVG 아바타(유전자 반영), 함께 보내기(포커스), 이어하기.
 

@@ -329,7 +329,9 @@ function applyEffects(effects, r) {
     if (e.bond !== undefined) r.bond = clamp(r.bond + e.bond, 0, 100)
     if (e.setFlag) r.flags[e.setFlag] = true
     if (e.clearFlag) delete r.flags[e.clearFlag]
-    if (e.next) r.queued = { id: e.next, due: day + (e.afterDays ?? 0) }
+    if (e.next) r.queued = { id: e.next, due: day + (e.afterDays ?? 0), from: curOrigin }
+    // 지연된 결과는 플레이어가 직접 고른 선택에만 생긴다 (자동 시뮬레이션은 봇의 선택도 셈)
+    if (e.later && (curOrigin?.asked || !interactive)) (r.echoes ??= []).push({ ...e.later, due: day + (e.later.afterDays ?? 30), from: curOrigin })
     if (e.resent !== undefined) { const id = other(r).id; r.resent[id] = clamp((r.resent[id] ?? 0) + e.resent, 0, 100) }
     if (e.stage) changeStage(r, e.stage)
     if (e.contact) for (let i = 0; i < e.contact; i++) if (r.stage !== 'estranged' && CONTACT_PER_30D[r.stage] !== undefined) contactOnce(r)
@@ -349,6 +351,25 @@ function renderText(text, r, extra = {}) {
 }
 const moneySum = (effects) => (effects ?? []).reduce((a, e) => a + (e.money ?? 0), 0)
 const shortSum = (effects) => (effects ?? []).reduce((a, e) => a + (e.short ?? 0), 0)
+// 선택 결과를 짧은 말로: "아이코 마음 ++", "유대 +", "나중에 이어질 일" (숫자 대신 +/++/+++)
+const marks = (v) => (v > 0 ? '+' : '−').repeat(Math.abs(v) <= 2 ? 1 : Math.abs(v) <= 5 ? 2 : 3)
+function feedbackOf(effects, r) {
+  const out = []
+  const sum = (k) => (effects ?? []).reduce((a, e) => a + (e[k] ?? 0), 0)
+  const s = sum('short'), b = sum('bond'), m = sum('money'), pf = sum('perf')
+  if (r && s) out.push({ text: `${other(r).name} 마음 ${marks(s)}`, tone: s > 0 ? 'good' : 'bad' })
+  if (r && b) out.push({ text: `유대 ${marks(b)}`, tone: b > 0 ? 'good' : 'bad' })
+  if (ECO && m) out.push({ text: `${m > 0 ? '+' : ''}${m}${ECO.unit}`, tone: m > 0 ? 'good' : 'bad' })
+  if (pf && player.job) out.push({ text: `평판 ${marks(pf)}`, tone: pf > 0 ? 'good' : 'bad' })
+  for (const e of effects ?? []) {
+    if (e.stage && STAGE_KO[e.stage]) out.push({ text: `관계: ${STAGE_KO[e.stage]}`, tone: e.stage === 'estranged' ? 'bad' : 'good' })
+    if (e.setFlag === 'secret') out.push({ text: '비밀을 알게 됨', tone: 'calm' })
+    if (e.unlock) out.push({ text: '새 단서', tone: 'calm' })
+  }
+  if ((effects ?? []).some((e) => e.next || e.later)) out.push({ text: '나중에 이어질 일', tone: 'calm', later: true })
+  return out
+}
+let curOrigin = null   // 지금 처리 중인 선택 (next/later 효과가 "언제 무엇을 골라서"인지 기억해 둔다)
 function logEvent(ev, r, picked, extra) {
   const ctx = relCtx(r)
   const body = renderText(pickText(ev.text, ctx, NAMED), r, extra)
@@ -358,15 +379,20 @@ function logEvent(ev, r, picked, extra) {
   const txt = pickedText || body
   const money = moneySum(ev.effects) + moneySum(picked?.effects)
   const mtag = ECO && money ? ` (${money > 0 ? '+' : ''}${money}${ECO.unit})` : ''
-  emit({
+  const entry = emit({
     kind: hook === 'contact' ? 'event' : 'moment', verboseOnly: true,
     line: fixJosa(`[${fmt()}] 🎭 ${ev.id}${picked ? ` → ${picked.id}` : ''}${r ? ` (${other(r).name})` : ''}${txt ? `: ${txt}` : ''}`),
     eventId: ev.id, hook, partnerId: r ? other(r).id : null, partnerName: r ? other(r).name : null,
     text: picked ? body : body + mtag, choiceId: picked?.id ?? null, choiceText: picked ? pickedText + mtag : pickedText,
     tone: total > 1.5 ? 'good' : total < -1.5 ? 'bad' : 'calm',
-    minor: hook === 'contact' && !picked && Math.abs(extra.delta ?? 0) < 6,
+    // 사소한 일: 플레이어가 고르지 않은 일상 이벤트. 화면에서는 한 달에 한 줄로 묶인다
+    minor: hook === 'contact' && !extra.asked && !ev.npc && !extra.from,
     notable: hook !== 'contact' || !!picked,
+    asked: !!extra.asked, npc: !!ev.npc, from: extra.from ?? null,
+    feedback: picked ? feedbackOf(picked.effects, r) : [],
   })
+  if (curOrigin && !curOrigin.text) curOrigin.text = pickedText || body
+  return entry
 }
 // 이벤트 하나를 실행한다. 선택지가 있으면
 //   - 자동 모드(기본): 주인공 성격에 따른 가중치로 하나를 고른다 (플레이어 대신 고르는 봇, 시뮬레이션과 CLI용)
@@ -375,6 +401,8 @@ let asksLeft = 0   // 이번 턴에 더 물어볼 수 있는 일상 이벤트 �
 function runEvent(ev, r, extra = {}) {
   const ctx = relCtx(r)
   if (ev.once && r) (r.seen ??= {})[ev.id] = true
+  const outer = curOrigin   // contact 효과로 이벤트 안에서 다른 이벤트가 돌 수 있어서 바깥 선택을 되살린다
+  curOrigin = { when: fmt(), eventId: ev.id, choiceId: null }
   applyEffects(ev.effects, r)
   const avail = (ev.choices ?? []).filter((c) => matches(c.when, ctx, NAMED))
   // 일상 이벤트는 한 턴에 MAX_CONTACT_ASKS_PER_TURN번까지만 묻는다. 인물 전용·시점 이벤트·ask:true는 항상 묻는다
@@ -382,16 +410,19 @@ function runEvent(ev, r, extra = {}) {
   if (avail.length && interactive && !(everyday && asksLeft <= 0)) {
     if (everyday) asksLeft--
     pendingQueue.push({ type: 'event', ev, r, avail, extra })
+    curOrigin = outer
     return
   }
   let picked = null
   if (avail.length) {
     picked = pickWeighted(avail, (c) => (c.weight ?? 1) *
       (c.weightBy ?? []).reduce((m, wb) => m * Math.max(0.1, 1 + (wb.per * player.traits[wb.axis]) / 10), 1))
+    curOrigin = { when: fmt(), eventId: ev.id, choiceId: picked.id }
     applyEffects(picked.effects, r)
     evStats.chosen++
   }
   logEvent(ev, r, picked, extra)
+  curOrigin = outer
 }
 // 이름 붙은 시점(결혼, 출생, 독립, 단절, 재회)에 맞는 이벤트를 풀에서 하나 뽑아 실행한다 (CK3의 on_action 방식).
 function fireHook(name, r, extra = {}) {
@@ -407,6 +438,7 @@ function fireHook(name, r, extra = {}) {
 
 // 일상 이벤트 한 번 (만나서 생기는 일)
 function contactOnce(r) {
+  const from = r.queued && day >= r.queued.due ? r.queued.from ?? null : null   // 예전 선택이 이어 준 장면이면 그 선택을 기억한다
   const ev = pickEvent(r)
   recentEv.push(ev.id); if (recentEv.length > 12) recentEv.shift()
   const d = eventDelta(ev, player, other(r))
@@ -414,7 +446,29 @@ function contactOnce(r) {
   tone = clamp(tone * 0.9 + 0.1 * clamp(d / 8, -1, 1), -1, 1)
   if (d > 0) stats.pos++
   else if (d < 0) stats.neg++
-  runEvent(ev, r, { delta: d })
+  runEvent(ev, r, from ? { delta: d, from } : { delta: d })
+}
+
+// 지연된 결과(later): 예전에 고른 선택이 몇 주~몇 달 뒤에 작은 장면으로 돌아온다
+function echoStep() {
+  for (const r of rels) {
+    if (!r.echoes?.length) continue
+    const due = r.echoes.filter((x) => day >= x.due)
+    if (!due.length) continue
+    r.echoes = r.echoes.filter((x) => day < x.due)
+    if (!r.echoes.length) delete r.echoes
+    if (['estranged', 'gone', 'deceased'].includes(r.stage)) continue   // 사이가 끊어졌으면 돌아올 일도 없다
+    for (const x of due) {
+      const effects = ['short', 'bond', 'money'].filter((k) => x[k]).map((k) => ({ [k]: x[k] }))
+      applyEffects(effects, r)
+      const text = renderText(oneOf(x.text), r)
+      const s = (x.short ?? 0) + (x.bond ?? 0) * 2
+      emit({
+        kind: 'echo', line: `[${fmt()}] 🔁 ${text}`, text, tone: s > 0 ? 'good' : s < 0 ? 'bad' : 'calm', notable: true,
+        partnerId: other(r).id, partnerName: other(r).name, from: x.from ?? null, feedback: feedbackOf(effects, r),
+      })
+    }
+  }
 }
 
 // 효과(stage)나 행동으로 관계 단계를 바꾼다: 고백 수락 → lover, 청혼 수락 → spouse, 헤어짐/화해 → friend, 단절 → estranged
@@ -1191,6 +1245,7 @@ function turn() {
   asksLeft = interactive && chance(CFG.CONTACT_ASK_TURN_CHANCE) ? 1 : 0
   planContacts()
   for (const r of [...rels]) updateRel(r)
+  echoStep()
   socialStep()
   arrivalStep()
   questStep()
@@ -1725,9 +1780,12 @@ function choose(choiceId) {
   const picked = q.avail.find((c) => c.id === choiceId)
   if (!picked) throw new Error(`선택지 "${choiceId}"가 없습니다 (가능: ${q.avail.map((c) => c.id).join(', ')})`)
   pendingQueue.shift()
+  curOrigin = { when: fmt(), eventId: q.ev.id, choiceId: picked.id, asked: true }
   applyEffects(picked.effects, q.r)
   evStats.chosen++
-  logEvent(q.ev, q.r, picked, q.extra)
+  const entry = logEvent(q.ev, q.r, picked, { ...q.extra, asked: true })
+  curOrigin = null
+  return { feedback: entry.feedback }
 }
 function advanceTurn() {
   if (ended) return { over: true, blocked: false }

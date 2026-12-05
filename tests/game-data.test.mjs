@@ -119,3 +119,13 @@ test('검증: economy.json (직업, 상점)', () => {
   d = load('economy.json'); d.shop.find((x) => x.cat === 'self').traits = { 용기: 1 }
   assert.throws(() => validateEconomy(d, env), /알 수 없는 성격 축/)
 })
+
+test('검증: later(지연된 결과)는 afterDays와 글이 필요하고 모르는 키는 오류', () => {
+  const withLater = (later) => { const d = load('events.json'); d.events.push({ id: 'x', hook: 'birth', effects: [{ later }] }); return errorOf(() => validateEvents(d, env)) }
+  assert.equal(withLater({ afterDays: 30, text: '{name}이(가) 찾아왔다.', short: 2 }), '')
+  assert.equal(withLater({ afterDays: 30, text: ['하나', '둘'] }), '')
+  assert.match(withLater({ text: '글' }), /later\.afterDays: 1 이상의 숫자/)
+  assert.match(withLater({ afterDays: 30 }), /later\.text: 글/)
+  assert.match(withLater({ afterDays: 30, text: '글', stage: 'lover' }), /알 수 없는 키 "stage"/)
+  assert.match(withLater({ afterDays: 30, text: '글', short: '많이' }), /later\.short: 숫자/)
+})
