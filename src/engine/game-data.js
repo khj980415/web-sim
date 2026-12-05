@@ -503,6 +503,9 @@ export function validateWishes(data, { axes, counters = [] }) {
     }
   })
   fail('wishes.json', errs)
+  return data
+}
+
 // ties.json: 마을 인물끼리의 관계 (config 숫자, news 글, introduce 글, scenes 장면)
 const TIE_NEWS = ['friend', 'fight', 'rival', 'makeUp', 'dating', 'married', 'breakup', 'divorce', 'widowed', 'stolen', 'introduced']
 const TIE_STAGES = ['known', 'friend', 'rival', 'dating', 'married']

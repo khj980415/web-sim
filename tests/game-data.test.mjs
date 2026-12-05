@@ -131,6 +131,8 @@ test('검증: wishes.json', () => {
   assert.match(errorOf(() => validateWishes(d, { axes: AXES, counters })), /알 수 없는 성격 축 "용기"/)
   d = load('wishes.json'); d.wishes[1].id = d.wishes[0].id
   assert.match(errorOf(() => validateWishes(d, { axes: AXES, counters })), /id 중복/)
+})
+
 test('검증: later(지연된 결과)는 afterDays와 글이 필요하고 모르는 키는 오류', () => {
   const withLater = (later) => { const d = load('events.json'); d.events.push({ id: 'x', hook: 'birth', effects: [{ later }] }); return errorOf(() => validateEvents(d, env)) }
   assert.equal(withLater({ afterDays: 30, text: '{name}이(가) 찾아왔다.', short: 2 }), '')

@@ -1120,6 +1120,7 @@ function becomeHeir(prev, h) {
   h.status = 'player'
   h.quest = null
   player = h
+  ensureWishes(h)   // 이어 받은 사람은 자기 소원 목록으로 시작한다
   lineage.push(h.id)
   focusId = null
   parentFocusId = null
@@ -1486,9 +1487,7 @@ function tieStep() {
   })
   // 새로 알게 되는 사이
   if (town.length >= 2 && chance(perTurn(TC.meetPer30d ?? 0.5))) {
-    const cap = TC.maxTiesPerPerson ?? 6
-    const count = (p) => ties.filter((t) => t.a === p.id || t.b === p.id).length
-    const free = town.filter((p) => count(p) < cap)
+    const free = town.filter(hasTieRoom)
     const A = free.length ? pick(free) : null
     const cands = A ? free.filter((p) => p !== A && !tieOf(A.id, p.id)) : []
     if (cands.length) makeTie(A, pick(cands))
@@ -1553,11 +1552,14 @@ function jealousyStep(town) {
 }
 const inTownList = (town, p) => town.includes(p) || isPlayersPartner(p.id)
 // 친구가 자기 친구를 소개해 준다: 새 사람이 친구의 친구로 들어온다
+const hasTieRoom = (p) => ties.filter((t) => t.a === p.id || t.b === p.id).length < (TC.maxTiesPerPerson ?? 6)
 function introducedStep(town) {
   const friends = town.filter((p) => { const r = relWith(p.id); return r && STAGE_IDX[r.stage] >= STAGE_IDX.friend && r.stage !== 'estranged' })
   const n = activeRels().filter((r) => !r.fixed).length
   if (!friends.length || n >= SOCIAL.maxActive || !SOCIAL.names?.length || !chance(perTurn(TC.introducedPer30d ?? 0.03))) return
-  const X = pick(friends)
+  const hosts = friends.filter(hasTieRoom)   // 아는 사람이 이미 꽉 찬 친구는 소개해 주지 않는다
+  if (!hosts.length) return
+  const X = pick(hosts)
   const B = meetSomeone({ via: X })
   const t = makeTie(X, B, { aff: randInt(32, 45) })
   t.stage = 'friend'
@@ -1692,6 +1694,7 @@ function decisionChoices(q) {
   if (q.key === 'tie') {
     const sc = TIES?.scenes[q.data.scene]
     return (sc?.choices ?? []).map((c) => ({ id: c.id, text: renderTie(c.text, people.get(q.data.a), people.get(q.data.b)) }))
+  }
   if (q.key === 'succession') {
     const d2 = DECISIONS.succession?.choices ?? {}
     const out = heirsOf(q).map((c) => ({ id: `heir_${c.id}`, text: tpl(d2.pick ?? '{child}의 삶으로 이어 간다', { child: c.name }) + ` (${ageOf(c)}세, ${heirRole(c)})` }))
@@ -1717,6 +1720,7 @@ function decisionInfo(q) {
     const sc = TIES?.scenes[q.data.scene]
     const A = people.get(q.data.a), B = people.get(q.data.b)
     return { title: renderTie(sc?.title ?? '마을 소식', A, B), text: renderTie(sc?.text, A, B) }
+  }
   if (q.key === 'succession') {
     const d2 = DECISIONS.succession ?? {}
     const prev = people.get(q.targetId)
@@ -2186,9 +2190,8 @@ function choose(choiceId) {
   curOrigin = { when: fmt(), eventId: q.ev.id, choiceId: picked.id, asked: true }
   applyEffects(picked.effects, q.r)
   evStats.chosen++
-  logEvent(q.ev, q.r, picked, q.extra)
-  checkWishes()
   const entry = logEvent(q.ev, q.r, picked, { ...q.extra, asked: true })
+  checkWishes()
   curOrigin = null
   return { feedback: entry.feedback }
 }

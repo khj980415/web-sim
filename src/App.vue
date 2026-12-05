@@ -86,13 +86,6 @@
       </p>
 
       <div class="diary">
-        <section v-for="g in feedGroups" :key="g.when" class="diary__month">
-          <h2 class="diary__when">{{ g.when }}</h2>
-          <ol class="diary__list">
-            <li v-for="e in g.items" :key="e.id" class="line" :class="['is-' + e.tone, { 'is-moment': e.kind === 'moment', 'is-wish': e.kind === 'wish' && e.tone === 'good' }]">
-              {{ e.choiceText ? e.text + ' ' + e.choiceText : e.text }}
-            </li>
-          </ol>
         <section v-for="m in shownMonths" :key="m.when" class="diary__month">
           <h2 class="diary__when">{{ m.when }}</h2>
           <div class="diary__body">
@@ -104,7 +97,7 @@
               <p v-if="e.feedback && e.feedback.length" class="chips"><span v-for="(f, i) in e.feedback" :key="i" class="chip" :class="'is-' + f.tone">{{ f.text }}</span></p>
             </article>
             <ol class="diary__list">
-              <li v-for="e in m.lines" :key="e.id" class="line" :class="['is-' + e.tone, { 'is-moment': e.kind === 'moment', 'is-echo': e.kind === 'echo' }]">
+              <li v-for="e in m.lines" :key="e.id" class="line" :class="['is-' + e.tone, { 'is-moment': e.kind === 'moment', 'is-echo': e.kind === 'echo', 'is-town': e.kind === 'town', 'is-wish': e.kind === 'wish' && e.tone === 'good' }]">
                 <span v-if="e.from" class="from">{{ fromText(e.from) }}</span>
                 {{ e.choiceText ? e.text + ' ' + e.choiceText : e.text }}
                 <span v-if="e.feedback && e.feedback.length" class="chips"><span v-for="(f, i) in e.feedback" :key="i" class="chip" :class="'is-' + f.tone">{{ f.text }}</span></span>
@@ -211,7 +204,7 @@ export default {
   beforeUnmount() { this.stop(); clearTimeout(this.feedbackTimer) },
   methods: {
     downloadState,
-    make(opts) { return markRaw(createGame({ events, milestones, npcs, actions, economy, ties, interactive: true, ...opts })) },
+    make(opts) { return markRaw(createGame({ events, milestones, npcs, actions, economy, wishes, ties, interactive: true, ...opts })) },
     attach(game, slot) { this.game = game; this.slot = slot; this.message = ''; this.phase = 'play'; this.refresh() },
     startNew({ slot, name, gender }) { this.attach(this.make({ seed: Math.floor(Math.random() * 1e9), playerName: name, playerGender: gender, mode: 'slow' }), slot); this.persist() },
     loadSave(n) {
