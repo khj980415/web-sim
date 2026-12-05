@@ -10,7 +10,7 @@
     "when": "발생 조건. 객체 { bond: { gte: 48 } } / 이름 붙인 조건 \"troubled\" / 배열 [\"troubled\", { ... }] (모두 만족). 조건 키: short, bond, peak, mood, romance, noPartner, npc(상대 주요 인물 id), kids(함께 사는 미성년 자녀 수), married, age(주인공 나이), immortal(주인공이 영생인가), money(돈), employed(일하는 중), job(직업 id), perf(직장 평판), 그리고 \"flag:이름\": true|false. 연산자: gte, gt, lte, lt, eq.",
     "conditions": "자주 쓰는 조건에 이름을 붙여 두는 곳. 한 번 정의하고 when에서 이름으로 부른다. 조건 안에서 다른 이름은 쓸 수 없다.",
     "text": "화면에 보여줄 글. 문자열 하나이거나, 변형 목록 [{ when, text }, ..., { text }]. 위에서부터 처음 맞는 글을 쓰고, 마지막 항목은 when 없는 기본 글이어야 한다. 지금 글은 AI가 쓴 초안이라 마음대로 고쳐도 된다. 자리표시자: {name}=상대 이름, {me}=주인공 이름, {child}=태어나거나 독립한 아이, {twin}=쌍둥이의 다른 아이. 조사는 이(가), 와(과), 은(는), 을(를), (으)로로 쓰면 자동으로 맞춰진다.",
-    "effects": "money(주인공의 돈 ±), perf(직장 평판 ±), 이벤트가 일어나면 적용되는 결과 목록. short(최근 분위기 ±), bond(장기 유대 ±), setFlag/clearFlag(관계 표식. secret을 세우면 그 인물의 비밀이 인물 카드에 보인다), next/afterDays(이어지는 이벤트), stage(관계 단계 변경), contact(만남 횟수), resent(앙금 ±).",
+    "effects": "money(주인공의 돈 ±), perf(직장 평판 ±), 이벤트가 일어나면 적용되는 결과 목록. short(최근 분위기 ±), bond(장기 유대 ±), setFlag/clearFlag(관계 표식. secret을 세우면 그 인물의 비밀이 인물 카드에 보인다), next/afterDays(이어지는 이벤트), stage(관계 단계 변경), contact(만남 횟수), resent(앙금 ±). later({ afterDays, text, short?, bond?, money? }: 지연된 결과. afterDays일 뒤 그 사람과의 짧은 장면으로 돌아와 일기에 \"예전 선택의 결과\"로 적힌다. 사이가 끊어졌으면 나오지 않는다).",
     "choices": "선택지 목록. 선택지마다 id, text, when(고를 수 있는 조건), weight와 weightBy(시뮬레이션 봇이 성격에 따라 고를 가중치. 실제 게임에서는 플레이어가 고른다), effects.",
     "chainOnly": "true면 무작위로 뽑히지 않고, 다른 효과의 next로 연결될 때만 나온다.",
     "npc": "주요 인물 전용 이벤트. npcs.json의 id를 쓰면 그 사람에게만 나온다. 전용 이벤트의 선택지는 한 턴에 몇 번이든 플레이어에게 묻는다.",
@@ -119,6 +119,13 @@
           "effects": [
             {
               "short": 1
+            },
+            {
+              "later": {
+                "afterDays": 14,
+                "text": "{name}이(가) 빌려 간 우산을 돌려주러 왔다. 손잡이에 작은 쪽지가 감겨 있었다. '감기는 다 나았어요?'",
+                "short": 3
+              }
             }
           ]
         },
@@ -161,6 +168,13 @@
           "effects": [
             {
               "short": 2
+            },
+            {
+              "later": {
+                "afterDays": 45,
+                "text": "과일 가게 사장님이 나를 알아보고 봉지에 귤을 한 움큼 더 넣어 줬다. \"{name} 편 들어 주던 사람 맞죠?\"",
+                "short": 1
+              }
             }
           ]
         },
@@ -196,6 +210,14 @@
           "effects": [
             {
               "short": 3
+            },
+            {
+              "later": {
+                "afterDays": 40,
+                "text": "{name}이(가) 고양이를 안고 찾아왔다. \"이 녀석이 은인한테 인사하고 싶대요.\" 고양이가 내 손등을 핥았다.",
+                "short": 3,
+                "bond": 1
+              }
             }
           ]
         },
@@ -211,6 +233,13 @@
           "effects": [
             {
               "short": 2
+            },
+            {
+              "later": {
+                "afterDays": 30,
+                "text": "마을 게시판에 '찾았습니다, 고맙습니다'라는 쪽지가 붙었다. 맨 아래에 {name}의 글씨로 내 이름이 적혀 있었다.",
+                "short": 2
+              }
             }
           ]
         },
@@ -393,6 +422,14 @@
           "effects": [
             {
               "short": 3
+            },
+            {
+              "later": {
+                "afterDays": 60,
+                "text": "{name}이(가) 그 간이역에서 찍은 사진을 인화해 왔다. 들꽃 사이에 우리 둘이 작게 서 있었다.",
+                "short": 2,
+                "bond": 1
+              }
             }
           ]
         },
@@ -470,6 +507,13 @@
           "effects": [
             {
               "short": -4
+            },
+            {
+              "later": {
+                "afterDays": 30,
+                "text": "{name}은(는) 요리 얘기만 나오면 슬쩍 말을 돌린다. 그날 한 말이 생각보다 오래 남은 모양이다.",
+                "short": -2
+              }
             }
           ]
         }
@@ -654,6 +698,13 @@
           "effects": [
             {
               "short": -5
+            },
+            {
+              "later": {
+                "afterDays": 30,
+                "text": "{name}이(가) 보드게임 모임에 나를 부르지 않았다. 나중에야 알았다.",
+                "short": -2
+              }
             }
           ]
         }
@@ -1628,6 +1679,13 @@
           "effects": [
             {
               "short": 2
+            },
+            {
+              "later": {
+                "afterDays": 30,
+                "text": "먼저 사과했던 게 마음에 남았는지, {name}이(가) 따뜻한 커피 두 잔을 들고 찾아왔다. \"그날은 나도 미안했어.\"",
+                "short": 3
+              }
             }
           ]
         },
@@ -1659,6 +1717,13 @@
           "effects": [
             {
               "short": -4
+            },
+            {
+              "later": {
+                "afterDays": 45,
+                "text": "{name}은(는) 지난번 다툰 일을 아직 마음에 두고 있는 것 같다. 길에서 마주쳤는데 인사가 짧았다.",
+                "short": -3
+              }
             }
           ]
         }
@@ -1711,6 +1776,13 @@
           "effects": [
             {
               "short": -2
+            },
+            {
+              "later": {
+                "afterDays": 40,
+                "text": "그때 그냥 넘긴 농담이 {name}에게는 아직 걸려 있었나 보다. 오랜만에 만났는데 대화가 자꾸 어긋났다.",
+                "short": -3
+              }
             }
           ]
         }
@@ -7259,6 +7331,13 @@
             },
             {
               "money": -4
+            },
+            {
+              "later": {
+                "afterDays": 30,
+                "text": "{name}이(가) 약속대로 밥을 샀다. \"지난번 빚 갚는 거예요. 디저트까지 시켜요.\"",
+                "short": 2
+              }
             }
           ]
         },
@@ -7286,6 +7365,14 @@
           "effects": [
             {
               "short": 1
+            },
+            {
+              "later": {
+                "afterDays": 30,
+                "text": "지난번에 얻어먹은 게 생각나서 이번엔 내가 먼저 계산했다. {name}이(가) \"기억하고 있었어요?\" 하고 웃었다.",
+                "short": 2,
+                "money": -4
+              }
             }
           ]
         }

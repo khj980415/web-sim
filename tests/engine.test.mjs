@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createGame } from '../src/engine/engine.js'
 
 const load = (f) => JSON.parse(readFileSync(new URL(`../data/${f}`, import.meta.url), 'utf8'))
-const make = (o = {}) => createGame({ events: load('events.json'), milestones: load('milestones.json'), npcs: load('npcs.json'), actions: load('actions.json'), economy: load('economy.json'), wishes: load('wishes.json'), seed: 3, ...o })
+const make = (o = {}) => createGame({ events: load('events.json'), milestones: load('milestones.json'), npcs: load('npcs.json'), actions: load('actions.json'), economy: load('economy.json'),  wishes: load('wishes.json'), ties: load('ties.json'), seed: 3, ...o })
 
 test('같은 시드는 같은 결과 (자동 모드)', () => {
   const run = () => { const g = make(); for (let i = 0; i < 300; i++) g.advance(); return JSON.stringify(g.snapshot()) }
