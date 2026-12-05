@@ -1,4 +1,4 @@
-import { matches, pickText, validateEvents, validateMilestones, validateNpcs, validateActions, validateEconomy, validateTies } from './game-data.js'
+import { matches, pickText, validateEvents, validateMilestones, validateNpcs, validateActions, validateEconomy, validateTies, validateWishes } from './game-data.js'
 
 // engine.js — 생애 시뮬레이션 엔진 (관계 · 유전 · 가계도)
 // Node(CLI)와 브라우저(Vue/Phaser)에서 모두 쓰도록 파일 읽기, DOM, console에 의존하지 않는다.
@@ -229,6 +229,10 @@ if (ECO && NPCS) {
   for (const j of ECO.jobs) if (j.npc && !NPC_BY_ID.has(j.npc)) throw new Error(`economy.json: 직업 ${j.id}의 npc "${j.npc}"는 npcs.json에 없는 인물입니다`)
   for (const it of ECO.shop) for (const id of [...(it.loved ?? []), ...(it.hated ?? [])]) if (!NPC_BY_ID.has(id)) throw new Error(`economy.json: 물건 ${it.id}의 "${id}"는 npcs.json에 없는 인물입니다`)
 }
+// 인생 목표(소원): data/wishes.json. 없으면 소원 없이 돌아간다
+const WISH_COUNTERS = [...ACT.person.map((a) => a.id), 'parenting', 'work', 'give_loved', 'self_item']
+const WD = opts.wishes ? validateWishes(opts.wishes, { axes: AXES, counters: WISH_COUNTERS }) : null
+const WISH_BY_ID = new Map((WD?.wishes ?? []).map((w) => [w.id, w]))
 for (const a of ACT.person) if (a.boost && ECO && !ITEM_BY_ID.has(a.boost.item)) throw new Error(`actions.json: ${a.id}.boost의 물건 "${a.boost.item}"이 economy.json 상점에 없습니다`)
 const DECISIONS = MS.decisions ?? {}
 const SLOTS = MS.immortality.slots
@@ -1248,6 +1252,146 @@ function socialStep() {
   if (chance(perTurn(clamp(SOCIAL.meetPer30d * social * lonely * room, 0, 1)))) meetSomeone()
 }
 
+// ===================== 인생 목표 (소원, data/wishes.json) =====================
+// 나이와 성격에 맞는 소원이 가끔 마음에 생긴다. 직접 플레이하면 품을지 묻고, 이루면 기록과 작은 보상이 남는다.
+// 이루는 조건(goal)은 행동 하나가 아니라 삶의 상태(친구 수, 결혼, 아이, 돈, 직급 …)나 "소원이 생긴 뒤 해낸 행동 횟수"(did:)로 본다.
+function ensureWishes(p) {
+  if (!WD) return
+  p.wishes ??= { active: [], done: [], retry: {} }
+  p.counts ??= {}
+}
+const bump = (key) => { if (WD) player.counts[key] = (player.counts[key] ?? 0) + 1 }
+const isMine = (c) => c.parents.includes(player.id)
+// 소원 조건에서 쓰는 주인공의 삶 전체 상태 (game-data.js의 WISH_KEYS)
+function lifeCtx() {
+  const live = rels.filter((r) => ACTIVE_STAGES.has(r.stage) && r.stage !== 'estranged')
+  const kids = [...people.values()].filter((c) => c.gen === 2 && isMine(c))
+  const kidIds = new Set(kids.map((c) => c.id))
+  return {
+    age: ageOf(player), married: !!partnerRel() && partnerRel().stage === 'spouse', partner: !!partnerRel(),
+    friends: live.filter((r) => ['friend', 'lover', 'spouse'].includes(r.stage)).length,
+    bestBond: live.reduce((m, r) => Math.max(m, r.bond), 0),
+    estranged: rels.filter((r) => r.stage === 'estranged').length,
+    children: kids.length, kids: residentMinors().length,
+    grandkids: [...people.values()].filter((c) => c.gen === 3 && c.parents.some((id) => kidIds.has(id))).length,
+    money: player.money ?? 0, employed: !!player.job, jobLevel: player.job ? player.job.level + 1 : 0, comfort: player.comfort ?? 0,
+    secrets: rels.filter((r) => NPC_BY_ID.get(other(r).npcId)?.secret && (r.flags?.secret || r.peak >= CFG.SECRET_BOND)).length,
+    immortal: !!player.immortal, questOpen: !!player.unlocks?.quest,
+  }
+}
+// did:행동 = 소원이 생긴 뒤로 늘어난 횟수
+function wishCtx(entry, base) {
+  const ctx = { ...base }
+  for (const k of WISH_COUNTERS) ctx[`did:${k}`] = (player.counts[k] ?? 0) - (entry?.base?.[k] ?? player.counts[k] ?? 0)
+  return ctx
+}
+const wishExpire = (w) => w.expireDays ?? WD.settings.expireDays
+// 지금 떠오를 수 있는 소원: 나이와 조건이 맞고, 이미 품고 있거나 이루지 않았고(repeat 제외), 쉬는 중이 아니며, 벌써 이루어진 상태가 아닌 것
+function wishCandidates() {
+  const st = player.wishes
+  const base = lifeCtx()
+  const pend = new Set(pendingQueue.filter((q) => q.key === 'wish').map((q) => q.data.wishId))
+  return WD.wishes.filter((w) => {
+    if (base.age < w.age[0] || base.age > w.age[1]) return false
+    if (st.active.some((a) => a.id === w.id) || pend.has(w.id)) return false
+    if (!w.repeat && st.done.some((d) => d.id === w.id)) return false
+    if (day < (st.retry[w.id] ?? -1e9) + WD.settings.retryDays) return false
+    const ctx = wishCtx(null, base)
+    return matches(w.when, ctx) && !matches(w.goal, ctx)
+  })
+}
+function pickWish() {
+  const pool = wishCandidates()
+  return pool.length ? pickWeighted(pool, botWeight) : null
+}
+function addWish(w, log = true) {
+  player.wishes.active.push({ id: w.id, since: day, base: { ...player.counts } })
+  note(player, 'wish', `소원이 생김: ${w.label}`)
+  if (log) emit({ kind: 'wish', line: `[${fmt()}] 🌠 소원: ${w.label}`, text: fixJosa(`마음속에 작은 소원이 생겼다. ${w.label}.`), tone: 'calm', notable: true })
+}
+function resolveWish(id, keep) {
+  const w = WISH_BY_ID.get(id)
+  if (!w) return
+  if (keep && player.wishes.active.length < WD.settings.maxActive) addWish(w)
+  else player.wishes.retry[id] = day   // 흘려보낸 소원은 retryDays 뒤에 다시 떠오를 수 있다
+}
+function fulfill(entry, w) {
+  const st = player.wishes
+  st.active = st.active.filter((a) => a !== entry)
+  st.done.push({ id: w.id, day, when: fmt(), age: ageOf(player) })
+  st.retry[w.id] = day
+  stats.wishes = (stats.wishes ?? 0) + 1
+  const rw = w.reward ?? {}
+  if (rw.money && ECO) player.money = Math.round(player.money + rw.money)
+  for (const [ax, d] of Object.entries(rw.traits ?? {})) player.traits[ax] = clamp(player.traits[ax] + d, -10, 10)
+  const text = fixJosa(`소원을 이루었다. ${w.label}. ${w.doneText}`)
+  emit({ kind: 'wish', line: `[${fmt()}] 🌟 소원 성취: ${w.label}${rewardText(w) ? ` (${rewardText(w)})` : ''}`, text, tone: 'good', notable: true, wishId: w.id, reward: rewardText(w) })
+  note(player, 'wish', `소원을 이룸: ${w.label}`)
+}
+function fade(entry, w, why) {
+  const st = player.wishes
+  st.active = st.active.filter((a) => a !== entry)
+  st.retry[w.id] = day
+  emit({ kind: 'wish', line: `[${fmt()}] 🌫 소원 흐려짐: ${w.label}`, text: fixJosa(why), tone: 'calm', notable: false })
+  note(player, 'wish', `소원이 흐려짐: ${w.label}`)
+}
+const rewardText = (w) => {
+  const rw = w.reward ?? {}
+  return [rw.money && ECO ? `+${won(rw.money)}` : null, ...Object.entries(rw.traits ?? {}).map(([ax, d]) => `${ax} ${d > 0 ? '+' : ''}${d}`)].filter(Boolean).join(', ')
+}
+// 난수를 쓰지 않는다: 행동이나 선택 직후에 불러도 시드 진행이 바뀌지 않는다
+function checkWishes() {
+  if (!WD || ended) return
+  const base = lifeCtx()
+  for (const entry of [...player.wishes.active]) {
+    const w = WISH_BY_ID.get(entry.id)
+    if (!w) { player.wishes.active = player.wishes.active.filter((a) => a !== entry); continue }   // 데이터에서 지운 소원
+    if (matches(w.goal, wishCtx(entry, base))) fulfill(entry, w)
+  }
+}
+function wishStep() {
+  if (!WD) return
+  checkWishes()
+  const age = ageOf(player)
+  for (const entry of [...player.wishes.active]) {
+    const w = WISH_BY_ID.get(entry.id)
+    if (age > w.age[1]) fade(entry, w, `${w.label}. 그 소원은 이제 마음속에서 조용히 내려놓았다.`)
+    else if (day - entry.since > wishExpire(w)) fade(entry, w, `${w.label}. 오래 품었던 그 소원이 어느새 흐려졌다.`)
+  }
+  if (player.wishes.active.length >= WD.settings.maxActive || pendingQueue.some((q) => q.key === 'wish')) return
+  if (!chance(perTurn(WD.settings.spawnPer30d))) return
+  const w = pickWish()
+  if (w) decide({ key: 'wish', targetId: player.id, data: { wishId: w.id } }, () => 'keep')
+}
+// 플레이어가 품고 있던 소원을 내려놓는다 (시간을 쓰지 않음)
+function dropWish(id) {
+  if (!WD) throw new Error('소원이 없는 게임입니다')
+  const entry = player.wishes.active.find((a) => a.id === id)
+  if (!entry) throw new Error('품고 있는 소원이 아닙니다')
+  fade(entry, WISH_BY_ID.get(id), `${WISH_BY_ID.get(id).label}. 지금의 나에게는 맞지 않는 소원 같아 내려놓았다.`)
+}
+// 진행도: goal이 { 키: { gte: n } } 하나뿐이면 지금 값/목표를 보여 준다
+function wishProgress(w, ctx) {
+  const keys = Object.keys(w.goal)
+  if (keys.length !== 1) return null
+  const spec = w.goal[keys[0]]
+  if (!spec || typeof spec !== 'object' || spec.gte === undefined) return null
+  return { now: Math.max(0, Math.min(Math.round(ctx[keys[0]] ?? 0), spec.gte)), target: spec.gte }
+}
+function wishesView() {
+  if (!WD) return null
+  const base = lifeCtx()
+  return {
+    max: WD.settings.maxActive,
+    active: player.wishes.active.map((a) => {
+      const w = WISH_BY_ID.get(a.id)
+      if (!w) return null
+      const left = Math.min(wishExpire(w) - (day - a.since), (w.age[1] - ageOf(player) + 1) * 365)
+      return { id: w.id, label: w.label, desc: w.desc, progress: wishProgress(w, wishCtx(a, base)), reward: rewardText(w) || null, yearsLeft: Math.max(0, Math.ceil(left / 365)) }
+    }).filter(Boolean),
+    done: player.wishes.done.map((d) => ({ ...d, label: WISH_BY_ID.get(d.id)?.label ?? d.id })).reverse(),
+  }
+}
 // ===================== 마을 인물끼리의 관계 (data/ties.json) =====================
 // 주인공이 끼지 않은 사이: 서로 알게 되고, 친구가 되고, 다투고, 사귀고, 결혼하고, 헤어진다.
 // 주인공은 일기로 소식을 듣고, 가끔 장면(scenes)에 끼어든다. ties.json이 없으면 이 기능은 꺼진다.
@@ -1487,6 +1631,7 @@ function turn() {
   economyStep()
   childStep()
   lifeStep()
+  if (!ended) wishStep()
   if (heirPending) return askSuccession(heirPending)
   if (day % 365 < DT) compact()
 }
@@ -1543,6 +1688,7 @@ function decisionChoices(q) {
     out.push({ id: 'release', text: tpl(d.release ?? '자기 길을 가도록 보내 준다', { child: target.name }) })
     return out
   }
+  if (q.key === 'wish') return [{ id: 'keep', text: d.keep ?? '마음에 품어 둔다' }, { id: 'let', text: d.let ?? '지금은 흘려보낸다' }]
   if (q.key === 'tie') {
     const sc = TIES?.scenes[q.data.scene]
     return (sc?.choices ?? []).map((c) => ({ id: c.id, text: renderTie(c.text, people.get(q.data.a), people.get(q.data.b)) }))
@@ -1566,6 +1712,7 @@ function decisionInfo(q) {
     return { title: q.key === 'quest' ? `영생의 길 (${(st?.stage ?? 0) + 1}/${chain.steps.length}단계)` : `${target?.name}의 전환 의식`, text: tpl(stepText, { name: target?.name }) }
   }
   if (q.key === 'childImmortal') return { title: target.name, text: tpl(DECISIONS.childImmortal?.text ?? '{child}이(가) 어른이 되었다.', { child: target.name }) }
+  if (q.key === 'wish') { const w = WISH_BY_ID.get(q.data?.wishId); return { title: `마음속 소원: ${w?.label ?? ''}`, text: tpl(w?.desc ?? '') } }
   if (q.key === 'tie') {
     const sc = TIES?.scenes[q.data.scene]
     const A = people.get(q.data.a), B = people.get(q.data.b)
@@ -1587,6 +1734,7 @@ function resolveDecision(q, choiceId) {
     else independence(target)
     return
   }
+  if (q.key === 'wish') return resolveWish(q.data?.wishId, choiceId === 'keep')
   if (q.key === 'tie') return resolveTieScene(q, choiceId)
   if (q.key === 'succession') return resolveSuccession(q, choiceId)
   if (q.key === 'familySplit') {
@@ -1660,6 +1808,11 @@ function parentingView() {
 }
 const FREE_ACTS = new Set(['buy', 'quit'])   // 시간을 쓰지 않는 행동
 function act(id, targetId, arg) {
+  const res = actCore(id, targetId, arg)
+  checkWishes()   // 행동으로 바로 이룬 소원은 그 자리에서 기록한다
+  return res
+}
+function actCore(id, targetId, arg) {
   if (ended) throw new Error('이야기가 끝났습니다')
   if (pendingQueue.length) throw new Error('먼저 기다리는 선택을 골라 주세요')
   if (actionPoints <= 0 && !(ECO && FREE_ACTS.has(id))) throw new Error('이번 턴에 쓸 수 있는 행동을 모두 썼습니다')
@@ -1673,6 +1826,7 @@ function act(id, targetId, arg) {
     actionPoints--
     for (const [ax, d] of Object.entries(pa.traits)) if (chance(0.6)) c.traits[ax] = clamp(c.traits[ax] + d, -10, 10)
     c.care = (c.care ?? 0) + 1
+    bump('parenting')
     const text = tpl(oneOf(pa.text) ?? `${c.name}: ${pa.label}`, { child: c.name })
     emit({ kind: 'parenting', line: `[${fmt()}] 🧸 ${text}`, text, tone: 'good', notable: true, personId: c.id })
     note(c, 'parenting', pa.label)
@@ -1705,6 +1859,7 @@ function act(id, targetId, arg) {
     if (a.boost && player.inv[a.boost.item] > 0) { player.inv[a.boost.item]--; add = a.boost.add }   // 반지 같은 물건은 쓰면 사라진다
   }
   const ok = chance(clamp(chanceOf(a.chance, r) + add, 0, 1))
+  if (ok) bump(a.id)
   const res = ok ? a.success : a.fail
   let text = ''
   if (res?.text) {
@@ -1802,6 +1957,7 @@ function econAct(id, targetId, arg) {
     if (!j) throw new Error('지금은 일이 없어요')
     actionPoints--
     player.job.perf = clamp(player.job.perf + 1, -10, 30)
+    bump('work')
     const bonus = Math.round(jobLevel().pay * ECO.work.hardWorkBonus)
     player.money += bonus
     const text = fixJosa(renderText(oneOf(j.work) ?? '{job}에서 하루 종일 땀 흘려 일했다.', jobNpcRel(j)) + ` (+${won(bonus)})`)
@@ -1844,7 +2000,7 @@ function econAct(id, targetId, arg) {
       const who = it.cat === 'kid' ? parentChild() : player
       for (const [ax, d] of Object.entries(it.traits)) who.traits[ax] = clamp(who.traits[ax] + d, -10, 10)
       if (it.cat === 'kid') { who.care = (who.care ?? 0) + 1; note(who, 'parenting', it.label); text = `${who.name}에게 ${it.label} (-${won(it.price)})` }
-      else note(player, 'self', it.label)
+      else { note(player, 'self', it.label); bump('self_item') }
     }
     text = fixJosa(text)
     emit({ kind: 'shop', line: `[${fmt()}] 🛍 ${text}`, text, tone: 'calm', notable: false })
@@ -1862,6 +2018,7 @@ function econAct(id, targetId, arg) {
     const appeal = it.appeal ?? 3
     applyEffects(taste === 'loved' ? [{ short: appeal * 2 + 4 }, { bond: 3 }] : taste === 'hated' ? [{ short: -(appeal + 3) }] : [{ short: appeal }, { bond: 1 }], r)
     ;(r.gifted ??= {})[it.id] = taste
+    if (taste === 'loved') bump('give_loved')
     const text = renderText(oneOf(ECO.giftTexts[taste]), r, { item: it.label })
     emit({ kind: 'action', line: `[${fmt()}] 🎁 ${it.id} → ${B.name} (${taste}): ${text}`, text, tone: taste === 'hated' ? 'bad' : 'good', notable: true, partnerId: B.id, partnerName: B.name })
     return { success: taste !== 'hated', text }
@@ -2006,6 +2163,7 @@ function snapshot() {
     generation: lineage.length, lineage: lineage.map((id) => people.get(id)?.name ?? '?'),
     pending: pendingView(), stats: { ...stats },
     ap: { left: actionPoints, max: apMax() }, selfActions: selfActions(), parenting: parentingView(), interactive, economy: economyView(),
+    wishes: wishesView(),
   }
 }
 
@@ -2019,6 +2177,7 @@ function choose(choiceId) {
     pendingQueue.shift()
     evStats.chosen++
     resolveDecision(q, choiceId)
+    checkWishes()
     return
   }
   const picked = q.avail.find((c) => c.id === choiceId)
@@ -2027,6 +2186,8 @@ function choose(choiceId) {
   curOrigin = { when: fmt(), eventId: q.ev.id, choiceId: picked.id, asked: true }
   applyEffects(picked.effects, q.r)
   evStats.chosen++
+  logEvent(q.ev, q.r, picked, q.extra)
+  checkWishes()
   const entry = logEvent(q.ev, q.r, picked, { ...q.extra, asked: true })
   curOrigin = null
   return { feedback: entry.feedback }
@@ -2070,6 +2231,7 @@ function importState(s) {
   player = people.get(s.playerId)
   rootId = s.rootId ?? s.playerId; lineage.length = 0; lineage.push(...(s.lineage ?? [s.playerId])); heirPending = null
   ensureEcon(player)   // 경제가 생기기 전 저장도 불러올 수 있게
+  ensureWishes(player)   // 소원이 생기기 전 저장도 불러올 수 있게
   rels.length = 0; rels.push(...s.rels.map((r) => ({ since: 0, ...r })))
   ties = s.ties ?? []; tieSceneAt = s.tieSceneAt ?? -1e9
   pregnancy = s.pregnancy ? { ...s.pregnancy, bearer: people.get(s.pregnancy.bearer), other: people.get(s.pregnancy.other) } : null
@@ -2121,8 +2283,12 @@ function reportLines() {
   return out
 }
 
+// 시작할 때 품고 있는 소원 (묻지 않고 바로)
+ensureWishes(player)
+if (WD) for (let i = 0; i < WD.settings.startCount; i++) { const w = pickWish(); if (w) addWish(w, false) }
+
 return {
-  advance: advanceTurn, choose, act, setParentFocus, setMode, setFocus, snapshot, personLog, exportState, importState,
+  advance: advanceTurn, choose, act, dropWish, setParentFocus, setMode, setFocus, snapshot, personLog, exportState, importState,
   headerLines, progressLine, debugLine, reportLines,
   get day() { return day }, get over() { return ended }, get logs() { return logs }, get pendingCount() { return pendingQueue.length },
 }

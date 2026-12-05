@@ -454,6 +454,55 @@ export function validateEconomy(data, { axes }) {
   return data
 }
 
+// ===================== wishes.json: 인생 목표(소원) =====================
+// when(떠오를 조건)과 goal(이루어지는 조건)은 events.json과 같은 형식이지만, 관계 하나가 아니라 주인공의 삶 전체를 본다
+export const WISH_KEYS = ['age', 'married', 'partner', 'friends', 'bestBond', 'estranged', 'children', 'kids', 'grandkids', 'money', 'employed', 'jobLevel', 'comfort', 'secrets', 'immortal', 'questOpen']
+const DID_RE = /^did:[A-Za-z0-9_]+$/   // "did:date": { gte: 3 } → 소원이 생긴 뒤로 데이트 신청에 3번 성공
+export function validateWishes(data, { axes, counters = [] }) {
+  const errs = []
+  if (!data || !Array.isArray(data.wishes)) throw new Error('wishes.json: wishes 배열이 필요합니다')
+  const st = data.settings ?? {}
+  for (const k of ['maxActive', 'startCount']) if (!(Number.isInteger(st[k]) && st[k] >= 0)) errs.push(`settings.${k}: 0 이상의 정수`)
+  if (!isProb(st.spawnPer30d)) errs.push('settings.spawnPer30d: 0 초과 1 이하')
+  for (const k of ['expireDays', 'retryDays']) if (!(isNum(st[k]) && st[k] > 0)) errs.push(`settings.${k}: 0보다 큰 숫자 (일)`)
+  const checkCond = (when, w) => {
+    if (when === undefined) return
+    if (when === null || typeof when !== 'object' || Array.isArray(when)) return errs.push(`${w}: 조건 객체여야 합니다`)
+    for (const [k, spec] of Object.entries(when)) {
+      if (DID_RE.test(k)) { if (!counters.includes(k.slice(4))) errs.push(`${w}: "${k}"의 행동을 모릅니다 (가능: ${counters.join(', ')})`) }
+      else if (!WISH_KEYS.includes(k)) { errs.push(`${w}: 알 수 없는 조건 키 "${k}" (사용 가능: ${WISH_KEYS.join(', ')}, did:행동id)`); continue }
+      if (spec !== null && typeof spec === 'object') {
+        for (const [op, n] of Object.entries(spec)) {
+          if (!has(OPS, op)) errs.push(`${w}.${k}: 알 수 없는 연산자 "${op}"`)
+          else if (!isNum(n)) errs.push(`${w}.${k}.${op}: 숫자여야 합니다`)
+        }
+      } else if (typeof spec !== 'number' && typeof spec !== 'boolean') errs.push(`${w}.${k}: 숫자, true/false, 또는 { 연산자: 숫자 }`)
+    }
+  }
+  const ids = new Set()
+  data.wishes.forEach((x, i) => {
+    const w = `wishes[${i}]${x?.id ? ` (${x.id})` : ''}`
+    if (!x || typeof x.id !== 'string' || !NAME_RE.test(x.id)) return errs.push(`${w}: id(영문/숫자/_)가 필요합니다`)
+    if (ids.has(x.id)) errs.push(`${w}: id 중복`)
+    ids.add(x.id)
+    for (const k of ['label', 'desc', 'doneText']) if (typeof x[k] !== 'string' || !x[k]) errs.push(`${w}.${k}: 문자열이 필요합니다`)
+    if (!Array.isArray(x.age) || x.age.length !== 2 || !x.age.every(isNum) || x.age[0] > x.age[1]) errs.push(`${w}.age: [최소, 최대] 나이`)
+    if (!x.goal || !Object.keys(x.goal).length) errs.push(`${w}.goal: 이루어지는 조건이 필요합니다`)
+    checkCond(x.when, `${w}.when`)
+    checkCond(x.goal, `${w}.goal`)
+    if (x.weight !== undefined && !(isNum(x.weight) && x.weight > 0)) errs.push(`${w}.weight: 0보다 큰 숫자`)
+    checkWeightBy(x.weightBy, w, axes, errs)
+    if (x.expireDays !== undefined && !(isNum(x.expireDays) && x.expireDays > 0)) errs.push(`${w}.expireDays: 0보다 큰 숫자 (일)`)
+    if (x.repeat !== undefined && typeof x.repeat !== 'boolean') errs.push(`${w}.repeat: true 또는 false`)
+    const rw = x.reward ?? {}
+    for (const k of Object.keys(rw)) if (!['money', 'traits'].includes(k)) errs.push(`${w}.reward: 알 수 없는 보상 "${k}" (money, traits)`)
+    if (rw.money !== undefined && !isNum(rw.money)) errs.push(`${w}.reward.money: 숫자`)
+    for (const [ax, v] of Object.entries(rw.traits ?? {})) {
+      if (!axes.includes(ax)) errs.push(`${w}.reward.traits: 알 수 없는 성격 축 "${ax}"`)
+      if (!(Number.isInteger(v) && v !== 0 && Math.abs(v) <= 3)) errs.push(`${w}.reward.traits.${ax}: -3~3 정수(0 제외)`)
+    }
+  })
+  fail('wishes.json', errs)
 // ties.json: 마을 인물끼리의 관계 (config 숫자, news 글, introduce 글, scenes 장면)
 const TIE_NEWS = ['friend', 'fight', 'rival', 'makeUp', 'dating', 'married', 'breakup', 'divorce', 'widowed', 'stolen', 'introduced']
 const TIE_STAGES = ['known', 'friend', 'rival', 'dating', 'married']

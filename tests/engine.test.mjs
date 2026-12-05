@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createGame } from '../src/engine/engine.js'
 
 const load = (f) => JSON.parse(readFileSync(new URL(`../data/${f}`, import.meta.url), 'utf8'))
-const make = (o = {}) => createGame({ events: load('events.json'), milestones: load('milestones.json'), npcs: load('npcs.json'), actions: load('actions.json'), economy: load('economy.json'), ties: load('ties.json'), seed: 3, ...o })
+const make = (o = {}) => createGame({ events: load('events.json'), milestones: load('milestones.json'), npcs: load('npcs.json'), actions: load('actions.json'), economy: load('economy.json'),  wishes: load('wishes.json'), ties: load('ties.json'), seed: 3, ...o })
 
 test('같은 시드는 같은 결과 (자동 모드)', () => {
   const run = () => { const g = make(); for (let i = 0; i < 300; i++) g.advance(); return JSON.stringify(g.snapshot()) }
@@ -314,6 +314,79 @@ test('경제: 자동 진행에서도 돈이 오가고 돈 이벤트가 일어난
   assert.ok(moneyEvents > 5)
 })
 
+// ---------- 인생 목표 (소원) ----------
+const wishData = (wishes, settings = {}) => ({ settings: { maxActive: 3, spawnPer30d: 0.12, startCount: 1, expireDays: 3650, retryDays: 365, ...settings }, wishes })
+const W = (o) => ({ label: '테스트 소원', desc: '설명', doneText: '이루었다', age: [0, 200], ...o })
+
+test('소원: 시작할 때 품고 있고, 화면 데이터에 나온다', () => {
+  const g = make({ interactive: true })
+  const w = g.snapshot().wishes
+  assert.equal(w.active.length, load('wishes.json').settings.startCount)
+  assert.ok(w.active.every((a) => a.label && a.desc && a.yearsLeft > 0))
+  assert.deepEqual(w.done, [])
+})
+
+test('소원: 떠오르면 품을지 묻고, 품으면 목록에 들어간다', () => {
+  const g = make({ interactive: true, wishes: wishData([W({ id: 'a', goal: { 'did:work': { gte: 99 } } }), W({ id: 'b', goal: { 'did:work': { gte: 99 } } })], { spawnPer30d: 1 }) })
+  let card = null
+  for (let i = 0; i < 200 && !card; i++) {
+    const r = g.advance()
+    if (r.blocked) { const p = g.snapshot().pending; if (p.key === 'wish') card = p; else g.choose(p.choices[0].id) }
+  }
+  assert.ok(card, '소원 카드가 나와야 함')
+  assert.match(card.title, /마음속 소원/)
+  g.choose('keep')
+  assert.equal(g.snapshot().wishes.active.length, 2)
+})
+
+test('소원: 이루면 기록과 보상이 남는다', () => {
+  const g = make({ wishes: wishData([W({ id: 'rich', when: { money: { lt: 400 } }, goal: { money: { gte: 400 } }, reward: { traits: { 계획성: 1 } } })], { spawnPer30d: 0.01 }) })
+  const before = g.snapshot().player.traits.find((t) => t.axis === '계획성').value
+  assert.deepEqual(g.snapshot().wishes.active.map((w) => w.id), ['rich'])
+  assert.deepEqual(g.snapshot().wishes.active[0].progress, { now: 300, target: 400 })
+  for (let i = 0; i < 600 && !g.snapshot().wishes.done.length; i++) g.advance()
+  const s = g.snapshot()
+  assert.equal(s.wishes.done[0].id, 'rich')
+  assert.equal(s.wishes.active.length, 0)
+  assert.equal(s.stats.wishes, 1)
+  assert.equal(s.player.traits.find((t) => t.axis === '계획성').value, Math.min(10, before + 1))
+  assert.ok(g.logs.some((e) => e.kind === 'wish' && e.tone === 'good'))
+  assert.ok(g.personLog(s.player.id).some((l) => l.type === 'wish' && /이룸/.test(l.text)))
+})
+
+test('소원: did 조건은 소원이 생긴 뒤의 행동만 센다', () => {
+  const g = make({ interactive: true, wishes: wishData([W({ id: 'talk2', goal: { 'did:talk': { gte: 2 } } })]) })
+  const talkable = () => g.snapshot().relations.find((r) => r.actions.some((a) => a.id === 'talk' && a.ok))
+  let done = false
+  for (let i = 0; i < 400 && !done; i++) {
+    const r = talkable()
+    if (r && g.snapshot().ap.left > 0 && !g.snapshot().pending) g.act('talk', r.id)
+    done = g.snapshot().wishes.done.length > 0
+    if (!done) { const a = g.advance(); if (a.blocked) g.choose(g.snapshot().pending.choices[0].id) }
+  }
+  assert.ok(done, '안부를 두 번 성공하면 이루어져야 함')
+})
+
+test('소원: 기간이 지나면 흐려지고, 내려놓을 수도 있다', () => {
+  const never = { 'did:work': { gte: 99 } }
+  const g = make({ wishes: wishData([W({ id: 'short', goal: never, expireDays: 60 })], { spawnPer30d: 0.001 }) })
+  for (let i = 0; i < 4; i++) g.advance()
+  assert.equal(g.snapshot().wishes.active.length, 0)
+  assert.ok(g.logs.some((e) => e.kind === 'wish' && /흐려졌다/.test(e.text)))
+
+  const h = make({ wishes: wishData([W({ id: 'x', goal: never })]) })
+  assert.throws(() => h.dropWish('없는소원'), /품고 있는 소원이 아닙니다/)
+  h.dropWish('x')
+  assert.equal(h.snapshot().wishes.active.length, 0)
+})
+
+test('소원: 저장 후 불러와도 품은 소원과 행동 횟수가 이어진다', () => {
+  const a = make({ interactive: true }); for (let i = 0; i < 60; i++) { const r = a.advance(); if (r.blocked) a.choose(a.snapshot().pending.choices[0].id) }
+  const b = make({ interactive: true, seed: 7 }); b.importState(a.exportState())
+  assert.deepEqual(b.snapshot().wishes, a.snapshot().wishes)
+  const old = a.exportState(); for (const p of old.people) { delete p.wishes; delete p.counts }   // 소원이 생기기 전 저장
+  const c = make({ interactive: true }); c.importState(old)
+  assert.deepEqual(c.snapshot().wishes.active, [])
 // ---------- 후계자 플레이 ----------
 // 저장 상태를 고쳐서 "곧 세상을 떠날 주인공 + 어른이 된 자녀"를 만든다
 function heirSetup(o = {}) {

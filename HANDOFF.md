@@ -29,6 +29,7 @@ data/events.json, data/milestones.json   게임 데이터 (events.json의 _doc�
 data/economy.json                        돈: 생활비, 직업 12개, 상점 물건, 선물 반응 글 (_doc에 필드 설명)
 data/npcs.json                           직접 쓴 주요 인물 18명 (arrive start 10명 + later 8명, 떠나지 않음)
 data/actions.json                        플레이어 행동, 한 턴 행동 횟수, 양육 행동
+data/wishes.json                         인생 목표(소원) 22개와 설정 (_doc에 필드 설명)
 data/ties.json                           마을 인물끼리의 관계: 빈도 숫자(config), 소식 글(news), 소개하기 글, 끼어드는 장면(scenes)
 src/saves.js                             저장 칸 3개, 파일 내보내기/불러오기
 src/engine/game-data.js                  조건 평가·검증 (validateEvents/validateMilestones)
@@ -72,6 +73,8 @@ tests/                                   node:test
 - 시뮬레이션 봇(interactive 아님)은 일자리를 스스로 구한다. 40년 자동: 20년 차 저축 중간값 약 1억 1천만 원.
 - 마을 관계(ties.json, 엔진의 tieStep): 주인공과 이어진 성인 NPC끼리 사이(ties: aff -100~100, 단계 known→friend→dating→married, 다툼이 크면 rival). 궁합으로 저절로 오르내리고, 다툼은 마을 전체에서 가끔 한 번. 일기에는 친구 이상인 사람의 소식이나 큰 소식(연애, 결혼, 이별)만 오른다(kind 'town', 친구가 된 소식은 minor). 장면(결정 key 'tie'): 다툼 중재/편들기, 결혼식, 짝사랑 상대가 다른 사람과 사귐(heartbreak), 내 연인이 다른 사람과 가까워짐(jealousPartner), 나를 좋아하던 사람이 내 연인을 질투(jealousAdmirer). 장면 사이 최소 간격 sceneCooldownDays. 친구가 자기 친구를 소개해 줌(새 만남). 플레이어 행동 introduce(인물 카드 '소개해 주기', 쿨다운 90일): 친구 둘을 이어 줌, 잘 맞으면 친구가 되고 가끔 불꽃(spark, 연애 확률 ×2). 조건 키 taken(상대가 마을에서 연애 중/결혼): 상대가 먼저 고백하지 않고, 내 고백은 어렵다(chance per taken -0.3). 고백이 성공하면 원래 연인과 헤어지고 앙숙이 된다(stolen). ties가 없으면 기능이 꺼지고 예전과 같다. 저장에 ties, tieSceneAt.
 - Vue 화면: 시작 화면, 날짜/계절, 시간 컨트롤, 일기장, 선택 카드, 나/관계/가계도, 인물 시트(성격·생애 기록), SVG 아바타(유전자 반영), 함께 보내기(포커스), 이어하기.
+
+- 인생 목표(소원, wishes.json): 나이(age 범위)와 조건(when)이 맞는 소원이 성격(weightBy)에 따라 떠오른다. 시작할 때 2개, 이후 자리가 비면 30일에 12% 확률로 하나(최대 3개). 직접 플레이하면 "품는다/흘려보낸다"를 묻는다(decision key wish). goal은 삶 전체 상태(friends, married, children, money, jobLevel, comfort, secrets 등)나 did:행동id(소원이 생긴 뒤 해낸 횟수, player.counts와 소원별 base로 셈)로 본다. 이루면 일기와 생애 기록, 보상(money, traits). 기간(expireDays)이 지나거나 나이를 넘기면 흐려지고 retryDays 뒤 다시 떠오를 수 있다. 플레이어는 내려놓기(dropWish, 시간 안 씀) 가능. checkWishes는 난수를 쓰지 않아 행동·선택 직후에도 부른다. 화면은 WishPanel.vue.
 
 ## 6. 예정된 작업 / 알려진 한계
 1. 행동 확장: 사람끼리의 관계(친구의 친구, 소개), 선물 종류(likes/dislikes와 연결), 인물끼리의 이야기(오마르의 편지 → 그레타 같은 교차 이벤트).
