@@ -48,6 +48,13 @@ const CFG = {
   CONTACT_ASK_TURN_CHANCE: 0.35,   // 일상 이벤트의 선택을 플레이어에게 묻는 턴의 비율 (묻는 턴에도 한 번만).
                                    // 나머지는 주인공 성격대로 골라 일기에 남긴다. 인물 전용·시점 이벤트는 항상 묻는다
   ARRIVAL_CHANCE_PER_30D: 0.07,    // 나중에 찾아오는 주요 인물(arrive: later)이 한 명 도착할 확률
+  SUCCESSION: true,                // 주인공이 죽거나 영생자로 물러나면 자녀(없으면 손주)로 이어 간다. false면 예전처럼 끝난다
+  HEIR_BOND_SHARE: 0.6,            // 물려받는 인연: 부모가 쌓은 유대 중 자녀에게 넘어가는 비율
+  HEIR_RESENT_SHARE: 0.6,          // 물려받는 원한: 상대가 부모에게 품었던 앙금 중 자녀에게 넘어가는 비율
+  HEIR_OWN_RESENT_SHARE: 0.3,      // 부모가 상대에게 품었던 앙금 중 자녀도 품게 되는 비율
+  HEIR_PARENT_BOND: 55,            // 살아 있는 다른 부모와의 유대 (최소값)
+  HEIR_ROMANCE_AGE_GAP: 12,        // 물려받은 인연이 연애 상대가 될 수 있는 최대 나이 차
+  INHERIT_TAX: 0.1,                // 유산에서 빠지는 몫 (상속세와 장례 비용)
   SECRET_BOND: 70,                 // 이 유대에 이르면 주요 인물의 비밀을 알게 된다 (전용 이벤트로 먼저 알 수도 있다)   // 아이 성격이 저절로 바뀌는 확률 (직접 키울 때는 양육 행동이 더 큰 몫)
 }
 Object.assign(CFG, opts.cfg ?? {})   // 테스트나 실험에서 숫자 몇 개만 바꿀 때 (예: { TWIN_CHANCE: 1 })
@@ -97,7 +104,7 @@ function emit(e) {
 // 화면용 문장: 앞의 이모지와 숫자가 든 괄호(디버그 수치)를 떼어 낸다
 const EMOJI_LEAD = /^[\p{Extended_Pictographic}\u200d\uFE0F\s]+/u
 const cleanUi = (m) => m.replace(EMOJI_LEAD, '').replace(/\s*\([^)]*\d[^)]*\)/g, '').trim()
-const KIND_BY_EMOJI = { '🌱': 'meet', '🍃': 'parted', '💬': 'relation', '🍂': 'cooled', '💔': 'loss', '🤝': 'reunion', '✨': 'immortal', '🧬': 'immortal', '📜': 'quest', '🤰': 'pregnancy', '👶': 'birth', '🍼': 'birth', '🚪': 'independent', '🧳': 'departed', '💍': 'married', '👨': 'family' }
+const KIND_BY_EMOJI = { '🌱': 'meet', '🍃': 'parted', '💬': 'relation', '🍂': 'cooled', '💔': 'loss', '🤝': 'reunion', '✨': 'immortal', '🧬': 'immortal', '📜': 'quest', '🤰': 'pregnancy', '👶': 'birth', '🍼': 'birth', '🚪': 'independent', '🧳': 'departed', '💍': 'married', '👨': 'family', '👑': 'heir', '🌫': 'immortal' }
 const GOOD_KINDS = new Set(['meet', 'relation', 'reunion', 'immortal', 'pregnancy', 'birth', 'married'])
 const BAD_KINDS = new Set(['loss', 'cooled', 'departed', 'death'])
 const QUIET_KINDS = new Set(['quest', 'system'])
@@ -116,7 +123,7 @@ function say(m, ui, extra = {}) {
 }
 const note = (p, type, text) => {
   p.log.push({ day, when: fmt(), type, text: fixJosa(text) })
-  if (p.status === 'npc' || p.status === 'departed') { if (p.log.length > CFG.NPC_LOG_KEEP) p.log.splice(0, p.log.length - CFG.NPC_LOG_KEEP) }
+  if ((p.status === 'npc' || p.status === 'departed') && !lineage.includes(p.id)) { if (p.log.length > CFG.NPC_LOG_KEEP) p.log.splice(0, p.log.length - CFG.NPC_LOG_KEEP) }
 }
 
 // ===================== 성격 =====================
@@ -337,6 +344,7 @@ function renderText(text, r, extra = {}) {
     .replace(/\{twin\}/g, extra.twin?.name ?? '')
     .replace(/\{job\}/g, JOB_BY_ID.get(player.job?.id)?.place ?? '일터')
     .replace(/\{item\}/g, extra.item ?? '')
+    .replace(/\{prev\}/g, extra.prev?.name ?? '')
   return fixJosa(t)
 }
 const moneySum = (effects) => (effects ?? []).reduce((a, e) => a + (e.money ?? 0), 0)
@@ -428,11 +436,14 @@ function changeStage(r, to) {
     return
   }
   setStage(r, to)
-  if (to === 'spouse') {
-    player.spouses = [...(player.spouses ?? []), B.id]
-    player.married = true
-    fireHook('marry', r)
-  }
+  if (to === 'spouse') marry(r, B)
+}
+
+function marry(r, B) {
+  player.spouses = [...(player.spouses ?? []), B.id]
+  player.married = true
+  B.gen = player.gen   // 배우자는 주인공과 같은 세대 (영생 슬롯 계산)
+  fireHook('marry', r)
 }
 
 function setStage(r, s) {
@@ -473,11 +484,7 @@ function updateRel(r) {
       if (day - (r.cool[tr.hook] ?? -1e9) >= CFG.NPC_ASK_COOLDOWN_DAYS) { r.cool[tr.hook] = day; fireHook(tr.hook, r) }
     } else {
       setStage(r, tr.to)
-      if (tr.effect === 'marry') {
-        player.spouses = [...(player.spouses ?? []), B.id]
-        player.married = true
-        fireHook('marry', r)
-      }
+      if (tr.effect === 'marry') marry(r, B)
     }
   }
 
@@ -580,8 +587,9 @@ const QUEST = MS.immortality.chains.quest
 const CONVERT = MS.immortality.chains.convert
 
 // 2세대 슬롯 사용량: 영생이거나 선천 영생 기질을 가진(아직 미성년) 직계 자녀
-const gen2Slots = () => [...people.values()].filter((p) => p.gen === 2 && (p.immortal || p.innate) && p.status !== 'deceased').length
-const gen1Slots = () => [...people.values()].filter((p) => p.gen === 1 && p.immortal && p.status !== 'deceased').length
+// 세대는 지금 주인공 기준: 1세대 = 주인공과 배우자, 2세대 = 주인공의 자녀 (후계자가 이어 받으면 한 세대씩 내려간다)
+const gen2Slots = () => [...people.values()].filter((p) => p.gen === player.gen + 1 && (p.immortal || p.innate) && p.status !== 'deceased' && p.status !== 'departed').length
+const gen1Slots = () => [...people.values()].filter((p) => p.gen === player.gen && p.immortal && p.status !== 'deceased' && p.status !== 'departed').length
 
 function grantImmortal(p, how) {
   p.immortal = true
@@ -732,7 +740,7 @@ function nextName() {
 function adopt(r, B) {
   const age = randInt(0, 6)
   const child = makePerson({
-    name: nextName(), born: day - (age * 365 + randInt(0, 364)), gen: 2, parents: [player.id, B.id], status: 'resident',
+    name: nextName(), born: day - (age * 365 + randInt(0, 364)), gen: player.gen + 1, parents: [player.id, B.id], status: 'resident',
     genes: randomGenes(), traits: randomTraits(), gender: chance(0.5) ? 'F' : 'M',
   })
   child.adopted = true
@@ -748,7 +756,7 @@ function bornChild(bearer, o, twinOf = null) {
   const { traits, src } = inheritTraits(bearer, o)
   const identical = twinOf && chance(CFG.IDENTICAL_TWIN_SHARE)
   const child = makePerson({
-    name: nextName(), born: day, gen: 2, parents: [bearer.id, o.id], status: 'resident',
+    name: nextName(), born: day, gen: Math.max(bearer.gen, o.gen) + 1, parents: [bearer.id, o.id], status: 'resident',
     genes: identical ? json(twinOf.genes) : inheritGenes(bearer, o), traits, inherited: src,
     gender: identical ? twinOf.gender : chance(0.5) ? 'F' : 'M',
   })
@@ -851,7 +859,7 @@ function die(p) {
   stats.deaths++
   say(`🕯️ ${p.name}이(가) ${p.diedAge}세로 세상을 떠났다`)
   note(p, 'died', `${p.diedAge}세에 사망`)
-  const r = rels.find((x) => x.a === p.id || x.b === p.id)
+  const r = p === player ? null : rels.find((x) => x.a === p.id || x.b === p.id)   // 주인공은 모든 관계의 한쪽이라 찾지 않는다
   if (r) {
     if (r.stage === 'spouse') note(player, 'bereaved', `배우자 ${p.name} 사별`)
     r.prevStage = r.stage
@@ -860,7 +868,10 @@ function die(p) {
     if (focusId === p.id) focusId = null
   }
   for (const c of people.values()) if (c.parents.includes(p.id) && c.id !== p.id) note(c, 'bereaved', `${p.name} 사망 소식`)
-  if (p === player) ended = true
+  if (p === player) {
+    if (CFG.SUCCESSION && heirCandidates(p).length) heirPending = 'death'
+    else ended = true
+  }
 }
 
 function lifeStep() {
@@ -870,7 +881,8 @@ function lifeStep() {
     const age = ageOf(p)
     if (!p.immortal && age >= CFG.ADULT_AGE) {
       const q = age < 60 ? 0.0008 : 0.004 * Math.exp((age - 60) / 7.5)
-      if (chance(perTurnAnnual(q))) { die(p); if (ended) return; continue }
+      // q가 1을 넘으면(100세 이상) 턴당 확률이 NaN이 되어 아무도 죽지 않던 문제가 있어 1로 막는다
+      if (chance(perTurnAnnual(Math.min(1, q)))) { die(p); if (ended || heirPending) return; continue }
     }
     if (p.status !== 'independent' || p.gen < 2) continue
     // 독립한 사람은 상세 시뮬레이션 없이 요약 소식만 갱신한다
@@ -887,11 +899,11 @@ function lifeStep() {
       note(p, 'married', `${age}세에 결혼`)
       say(`💍 ${p.name}이(가) 결혼했다`)
     }
-    if (p.married && p.gen === 2 && age >= 22 && age <= 42 && p.kids < 3 && chance(perTurnAnnual(0.18))) {
+    if (p.married && p.gen === player.gen + 1 && age >= 22 && age <= 42 && p.kids < 3 && chance(perTurnAnnual(0.18))) {
       p.kids++
       const ghost = { genes: randomGenes(), traits: randomTraits(), name: '배우자' }
       const { traits, src } = inheritTraits(p, ghost)
-      const gc = makePerson({ name: nextName(), born: day, gen: 3, parents: [p.id], status: 'independent', genes: inheritGenes(p, ghost), traits, inherited: src, gender: chance(0.5) ? 'F' : 'M' })
+      const gc = makePerson({ name: nextName(), born: day, gen: p.gen + 1, parents: [p.id], status: 'independent', genes: inheritGenes(p, ghost), traits, inherited: src, gender: chance(0.5) ? 'F' : 'M' })
       note(gc, 'born', `${p.name}의 자녀로 태어남`)
       note(p, 'born', `${gc.name} 출생`)
       note(player, 'grandchild', `손주 ${gc.name} 출생 (${p.name}의 자녀)`)
@@ -900,12 +912,177 @@ function lifeStep() {
   }
 }
 
+// ===================== 후계자 (세대 교체) =====================
+// 주인공이 세상을 떠나거나 영생자로서 세상 뒤편으로 물러나면, 어른이 된 자녀(없으면 손주) 가운데 한 명으로 이어 간다.
+// 부모가 쌓은 인연(유대의 일부), 원한(상대가 품은 앙금의 일부), 유산과 집안 살림을 물려받는다.
+let heirPending = null      // 'death'이면 이번 턴 끝에 뒤를 이을 사람을 정한다
+let rootId = null           // 가계도 맨 위 (처음 주인공)
+const lineage = []          // 주인공이었던 사람들 (차례대로)
+const KIN_KO = { parent: '부모', stepparent: '새 부모' }
+const isAround = (c) => c.status === 'resident' || c.status === 'independent'
+
+function heirCandidates(p) {
+  const adult = (c) => isAround(c) && ageOf(c) >= CFG.ADULT_AGE
+  const kids = [...people.values()].filter((c) => c.parents.includes(p.id) && c.id !== p.id)
+  const direct = kids.filter(adult)
+  if (direct.length) return direct.sort((a, b) => a.born - b.born)
+  const kidIds = new Set(kids.map((c) => c.id))
+  return [...people.values()].filter((c) => c.parents.some((id) => kidIds.has(id)) && adult(c)).sort((a, b) => a.born - b.born)
+}
+const heirsOf = (q) => (q.data?.candidateIds ?? []).map((id) => people.get(id)).filter((c) => c && isAround(c))
+const heirRole = (c) => (c.parents.includes(player.id) ? (c.status === 'resident' ? '함께 사는 자녀' : '독립한 자녀') : '손주') + (c.immortal ? ', 영생' : '') + (c.married ? ', 기혼' : '')
+
+function askSuccession(reason) {
+  heirPending = null
+  const cands = heirCandidates(player)
+  if (!cands.length) { ended = true; return }
+  if (reason === 'death') {
+    // 주인공이 바뀌면 기다리던 다른 선택은 의미가 없어진다
+    pendingQueue.length = 0
+    for (const p of people.values()) { p.asking = false; if (p.quest) p.quest.asking = false; if (p.conv) p.conv.asking = false }
+  }
+  const bot = cands.find((c) => c.status === 'resident') ?? cands[0]   // 자동 진행: 함께 사는 자녀, 없으면 맏이
+  decide({ key: 'succession', targetId: player.id, data: { reason, candidateIds: cands.map((c) => c.id) } }, () => `heir_${bot.id}`)
+}
+
+function resolveSuccession(q, choiceId) {
+  const prev = people.get(q.targetId)
+  if (choiceId === 'stay') { actionPoints++; return }   // 물러나기를 그만두면 쓴 시간을 돌려준다
+  const h = heirsOf(q).find((c) => `heir_${c.id}` === choiceId)
+  if (!h) {
+    ended = true
+    say(`🕯️ ${prev.name}의 이야기가 여기서 끝났다`, null)
+    return
+  }
+  if (q.data.reason === 'retire') retire(prev)
+  becomeHeir(prev, h)
+}
+
+// 영생자가 세상 뒤편으로 물러난다. 함께 시간을 멈춘 배우자는 같이 떠난다
+function retire(p) {
+  note(p, 'retired', `${ageOf(p)}세의 모습 그대로 세상 뒤편으로 물러남`)
+  p.retired = true
+  p.status = 'departed'
+  p.lastSeenAge = ageOf(p)
+  say(`🌫️ ${p.name}이(가) 늙지 않는 몸으로 세상 뒤편으로 물러났다`, `${p.name}은(는) 늙지 않는 몸 그대로 세상 뒤편으로 물러났다. 소식은 가끔 바람결에만 들려올 것이다.`, { kind: 'immortal' })
+  const r = partnerRel()
+  if (r?.stage === 'spouse' && other(r).immortal) {
+    const B = other(r)
+    note(B, 'retired', `${p.name}와(과) 함께 세상 뒤편으로 물러남`)
+    B.retired = true
+    B.status = 'departed'
+    B.lastSeenAge = ageOf(B)
+    r.prevStage = r.stage
+    r.endedDay = day
+    r.stage = 'gone'
+    say(`🌫️ ${B.name}도 함께 떠났다`, `${B.name}도 그 곁을 따라 떠났다.`, { kind: 'immortal' })
+  }
+}
+
+const bondAt = (to) => MS.relationStages.transitions.find((t) => t.to === to)?.when?.bond?.gte ?? 0
+// 물려받은 유대에 맞는 단계 (원래 단계보다 높아지지 않고, 연인·배우자는 많아야 친구)
+function stageForBond(bond, was) {
+  const s = bond >= bondAt('friend') ? 'friend' : bond >= bondAt('acquaintance') ? 'acquaintance' : 'stranger'
+  return STAGE_IDX[s] <= STAGE_IDX[was] ? s : was
+}
+
+function becomeHeir(prev, h) {
+  const parentIds = new Set(h.parents)
+  let kept = 0, grudges = 0, parentRel = null
+  // 1. 부모의 인연과 원한을 물려받는다
+  for (const r of rels) {
+    const B = other(r)   // 아직 player는 prev
+    const theirs = r.resent?.[B.id] ?? 0, mine = r.resent?.[prev.id] ?? 0
+    const kin = parentIds.has(B.id) ? 'parent' : r.stage === 'spouse' ? 'stepparent' : null
+    if (r.a === prev.id) r.a = h.id
+    else r.b = h.id
+    Object.assign(r, { flags: {}, queued: null, cool: {}, short: 0, compat: overallCompat(h, B), resent: { [h.id]: 0, [B.id]: 0 } })
+    // 가족 표시는 바로 윗세대에만 (할머니·할아버지가 된 사람은 보통 인연으로 돌아간다)
+    if (kin) { r.kin = kin; r.romance = false } else delete r.kin
+    r.fixed = !!B.fixed || !!kin
+    if (r.stage === 'gone' || r.stage === 'deceased') { r.prevStage = null; if (!kin) r.fixed = false; continue }   // 부모의 지난 인연은 목록에 남기지 않는다
+    if (kin) {
+      // 살아 있는 부모(또는 새 부모)는 가족으로 곁에 남는다. 부부 사이의 앙금은 자녀에게 넘어가지 않는다
+      r.stage = 'friend'
+      r.fixed = true
+      r.bond = Math.max(kin === 'parent' ? CFG.HEIR_PARENT_BOND : bondAt('friend'), r.bond * CFG.HEIR_BOND_SHARE)
+      if (kin === 'parent') parentRel = r
+    } else if (r.stage === 'estranged') {
+      r.resent = { [h.id]: mine * CFG.HEIR_OWN_RESENT_SHARE, [B.id]: theirs * CFG.HEIR_RESENT_SHARE }
+      r.bond *= CFG.HEIR_BOND_SHARE
+      grudges++
+      note(B, 'grudge', `${prev.name}에 대한 앙금이 ${h.name}에게로 이어짐`)
+    } else {
+      const was = r.stage
+      r.bond *= CFG.HEIR_BOND_SHARE
+      r.stage = stageForBond(r.bond, was)
+      r.romance = r.romance && was !== 'lover' && was !== 'spouse' && Math.abs(ageOf(B) - ageOf(h)) <= CFG.HEIR_ROMANCE_AGE_GAP
+      if (r.stage !== 'stranger') kept++
+    }
+    r.peak = r.bond
+  }
+  // 2. 따로 살며 결혼한 자녀는 배우자와 아이들을 데리고 온다 (그동안은 요약 소식으로만 있었다)
+  if (h.married && !h.spouses?.length) {
+    const used = new Set([...people.values()].filter((p) => p.status !== 'deceased').map((p) => p.name))
+    const free = SOCIAL.names.filter((n) => !used.has(n))
+    const age = clamp(ageOf(h) + randInt(-4, 4), CFG.ADULT_AGE, 90)
+    const S = makePerson({
+      name: free.length ? pick(free) : pick(SOCIAL.names), born: day - (age * 365 + randInt(0, 364)), genes: randomGenes(), traits: randomTraits(),
+      gender: chance(0.85) ? (h.gender === 'F' ? 'M' : 'F') : h.gender, gen: h.gen, status: 'npc',
+    })
+    const r = makeRel(h, S, { romance: true })
+    r.stage = 'spouse'
+    r.since = day - 5 * 365   // 오래전에 결혼한 사이 (화면에 "새로 만남"으로 뜨지 않게)
+    r.bond = r.peak = randInt(50, 70)
+    r.short = 5
+    h.spouses = [S.id]
+    note(S, 'married', `${h.name}의 배우자`)
+    for (const c of people.values()) {
+      if (!c.parents.includes(h.id) || c.status !== 'independent') continue
+      if (c.parents.length === 1) c.parents.push(S.id)
+      if (ageOf(c) < CFG.ADULT_AGE) c.status = 'resident'
+    }
+  }
+  for (const c of people.values()) if (c.parents.includes(h.id) && c.status === 'independent' && ageOf(c) < CFG.ADULT_AGE) c.status = 'resident'
+  // 3. 유산: 돈(빚은 물려받지 않는다), 물건, 집
+  let estate = 0
+  if (ECO) {
+    ensureEcon(h)
+    estate = Math.round(Math.max(0, prev.money ?? 0) * (1 - CFG.INHERIT_TAX))
+    h.money = Math.round(h.money + estate)
+    for (const [k, n] of Object.entries(prev.inv ?? {})) h.inv[k] = (h.inv[k] ?? 0) + n
+    h.comfort = Math.max(h.comfort ?? 0, prev.comfort ?? 0)
+    h.owned = [...new Set([...(h.owned ?? []), ...(prev.owned ?? [])])]
+  }
+  if (prev.unlocks?.quest || prev.immortal) (h.unlocks ??= {}).quest = true   // 부모가 남긴 단서
+  if (pregnancy?.bearer === prev) pregnancy = null
+  for (const p of people.values()) p.conv = null
+  h.status = 'player'
+  h.quest = null
+  player = h
+  lineage.push(h.id)
+  focusId = null
+  parentFocusId = null
+  tone = 0
+  recentEv.length = 0
+  stats.heirs = (stats.heirs ?? 0) + 1
+  say(`👑 ${h.name}(${ageOf(h)}세)이(가) ${prev.name}의 뒤를 이었다 (${lineage.length}대째)`, `${h.name}이(가) ${prev.name}의 뒤를 이었다. 이제부터는 ${h.name}의 이야기다.`, { kind: 'heir', notable: true })
+  const parts = [kept ? `${prev.name}을(를) 기억하는 사람 ${kept}명` : null, grudges ? `풀리지 않은 원한 ${grudges}건` : null, ECO && estate ? `유산 ${won(estate)}` : null].filter(Boolean)
+  if (parts.length) say(`   물려받음: ${parts.join(', ')}`, `물려받은 것: ${parts.join(', ')}.`, { kind: 'heir', notable: true })
+  if (ECO && (prev.money ?? 0) < 0) say(`   ${prev.name}의 빚(${won(-prev.money)})은 물려받지 않았다`, `${prev.name}이(가) 남긴 빚은 물려받지 않기로 했다.`, { kind: 'heir' })
+  note(h, 'heir', `${ageOf(h)}세에 ${prev.name}의 뒤를 이음 (${lineage.length}대째)`)
+  note(prev, 'heir', `${h.name}이(가) 뒤를 이음`)
+  fireHook('heir', parentRel, { prev })
+}
+
 // ===================== 초기 설정 =====================
 let player = makePerson({
   name: playerName, born: -(20 * 365 + randInt(0, 364)), genes: randomGenes(), traits: randomTraits(),
   gender: CFG.PLAYER_GENDER, gen: 1, status: 'player',
 })
 ensureEcon(player)
+rootId = player.id
+lineage.push(player.id)
 const opposite = CFG.PLAYER_GENDER === 'F' ? 'M' : 'F'
 let candidates = []
 if (NPCS) {
@@ -1021,6 +1198,7 @@ function turn() {
   economyStep()
   childStep()
   lifeStep()
+  if (heirPending) return askSuccession(heirPending)
   if (day % 365 < DT) compact()
 }
 
@@ -1029,7 +1207,7 @@ function turn() {
 const FORGET_AFTER_DAYS = 5 * 365
 function compact() {
   if (pendingQueue.length) return
-  const keep = new Set([player.id, ...(player.spouses ?? [])])
+  const keep = new Set([player.id, ...(player.spouses ?? []), ...lineage])
   for (const p of people.values()) for (const id of p.parents) keep.add(id)
   if (pregnancy) { keep.add(pregnancy.bearer.id); keep.add(pregnancy.other.id) }
   for (let i = rels.length - 1; i >= 0; i--) {
@@ -1039,6 +1217,23 @@ function compact() {
     if (keep.has(B.id) || B.gen !== 1 || B.fixed) continue
     rels.splice(i, 1)
     people.delete(B.id)
+  }
+  if (lineage.length > 1) pruneOldBranches()
+}
+// 세대가 여러 번 바뀌면 윗세대의 곁가지(예전 주인공의 형제, 그 자손)가 계속 쌓인다.
+// 주인공의 직계 조상과 그 배우자는 남기고, 세상을 떠나거나 연락이 끊긴 지 오래된 곁가지는 잎부터 하나씩 지운다.
+function pruneOldBranches() {
+  const keep = new Set([player.id, ...lineage, ...(player.spouses ?? [])])
+  for (const id of lineage) for (const pid of people.get(id)?.parents ?? []) keep.add(pid)
+  for (const p of people.values()) if (p.status !== 'deceased' && p.status !== 'departed') for (const id of p.parents) keep.add(id)
+  if (pregnancy) { keep.add(pregnancy.bearer.id); keep.add(pregnancy.other.id) }
+  const hasKids = new Set([...people.values()].flatMap((p) => p.parents))
+  for (const p of [...people.values()]) {
+    if (keep.has(p.id) || hasKids.has(p.id) || (p.status !== 'deceased' && p.status !== 'departed')) continue
+    if (day - (p.log.at(-1)?.day ?? 0) < FORGET_AFTER_DAYS) continue
+    if (rels.some((r) => (r.a === p.id || r.b === p.id) && r.stage !== 'deceased' && r.stage !== 'gone')) continue
+    for (let i = rels.length - 1; i >= 0; i--) if (rels[i].a === p.id || rels[i].b === p.id) rels.splice(i, 1)
+    people.delete(p.id)
   }
 }
 
@@ -1058,6 +1253,14 @@ function decisionChoices(q) {
     out.push({ id: 'release', text: tpl(d.release ?? '자기 길을 가도록 보내 준다', { child: target.name }) })
     return out
   }
+  if (q.key === 'succession') {
+    const d2 = DECISIONS.succession?.choices ?? {}
+    const out = heirsOf(q).map((c) => ({ id: `heir_${c.id}`, text: tpl(d2.pick ?? '{child}의 삶으로 이어 간다', { child: c.name }) + ` (${ageOf(c)}세, ${heirRole(c)})` }))
+    out.push(q.data.reason === 'retire'
+      ? { id: 'stay', text: tpl(d2.stay ?? '아직은 떠나지 않는다') }
+      : { id: 'end', text: tpl(d2.end ?? '여기서 이야기를 마친다') })
+    return out
+  }
   if (q.key === 'familySplit') return [{ id: 'keep', text: tpl(d.keep ?? '아이는 내가 키운다', { name: target?.name }) }, { id: 'send', text: tpl(d.send ?? '함께 보낸다', { name: target?.name }) }]
   return [{ id: 'ok', text: '넘어간다' }]
 }
@@ -1070,6 +1273,11 @@ function decisionInfo(q) {
     return { title: q.key === 'quest' ? `영생의 길 (${(st?.stage ?? 0) + 1}/${chain.steps.length}단계)` : `${target?.name}의 전환 의식`, text: tpl(stepText, { name: target?.name }) }
   }
   if (q.key === 'childImmortal') return { title: target.name, text: tpl(DECISIONS.childImmortal?.text ?? '{child}이(가) 어른이 되었다.', { child: target.name }) }
+  if (q.key === 'succession') {
+    const d2 = DECISIONS.succession ?? {}
+    const prev = people.get(q.targetId)
+    return { title: '이어 갈 사람', text: tpl(q.data.reason === 'retire' ? d2.retireText ?? '{name}은(는) 세상 뒤편으로 물러나려 한다. 누가 뒤를 이을까?' : d2.text ?? '{name}의 시간이 끝났다. 누가 뒤를 이을까?', { name: prev?.name }) }
+  }
   if (q.key === 'familySplit') return { title: '가족', text: tpl(DECISIONS.familySplit?.text ?? '{name}와(과) 갈라서게 되었다.', { name: target?.name }) }
   return { title: '지금', text: '' }
 }
@@ -1082,6 +1290,7 @@ function resolveDecision(q, choiceId) {
     else independence(target)
     return
   }
+  if (q.key === 'succession') return resolveSuccession(q, choiceId)
   if (q.key === 'familySplit') {
     const kids = q.data.childIds.map((id) => people.get(id)).filter((c) => c && c.status === 'resident')
     familySplit(kids, target, choiceId === 'keep')
@@ -1125,6 +1334,10 @@ function selfActions() {
     if (a.special === 'questStart') {
       if (player.immortal || player.quest || !player.unlocks?.quest) continue
       const reason = ageOf(player) < QUEST.minAge ? `${QUEST.minAge}세가 되면 떠날 수 있어요 (지금 ${ageOf(player)}세)` : noTimeReason()
+      out.push({ id: a.id, label: a.label, ok: !reason, reason, desc: a.desc ?? null, special: true })
+    } else if (a.special === 'retire') {
+      if (!player.immortal || !CFG.SUCCESSION) continue
+      const reason = heirCandidates(player).length ? noTimeReason() : '뒤를 이을 어른이 된 자녀가 없어요'
       out.push({ id: a.id, label: a.label, ok: !reason, reason, desc: a.desc ?? null, special: true })
     }
   }
@@ -1173,6 +1386,7 @@ function act(id, targetId, arg) {
     if (!av.ok) throw new Error(av.reason)
     actionPoints--
     if (sa.special === 'questStart') startQuest()
+    if (sa.special === 'retire') askSuccession('retire')
     return { success: true }
   }
   const a = ACT.person.find((x) => x.id === id)
@@ -1408,7 +1622,8 @@ const mixHex = (a, b, t) => {
   const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16)); const pb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16))
   return '#' + pa.map((v, i) => Math.round(v + (pb[i] - v) * t).toString(16).padStart(2, '0')).join('')
 }
-const childrenOf = (p) => [...people.values()].filter((c) => c.parents.includes(p.id) && c.parents[0] === p.id || (c.parents.includes(p.id) && p.id === player.id)).sort((a, b) => a.born - b.born)
+// 가계도에서 아이는 첫 번째 부모 밑에 그린다. 주인공이었던 사람(lineage) 밑에는 그 사람의 아이를 모두 그린다
+const childrenOf = (p) => [...people.values()].filter((c) => c.parents.includes(p.id) && (c.parents[0] === p.id || lineage.includes(p.id))).sort((a, b) => a.born - b.born)
 
 // 사람마다 고정된 생김새 번호 (난수를 쓰지 않아서 시드 진행에 영향이 없다): 머리 모양, 옷 색, 옷깃
 function styleOf(p) {
@@ -1431,7 +1646,7 @@ function avatarOf(p) {
 function personView(p) {
   const age = p.diedAge ?? p.lastSeenAge ?? ageOf(p)
   return {
-    id: p.id, name: p.name, gender: p.gender, age, gen: p.gen, status: p.status, statusKo: p.gen >= 3 && p.status === 'independent' ? '손주 세대' : STATUS_KO[p.status],
+    id: p.id, name: p.name, gender: p.gender, age, gen: p.gen, status: p.status, statusKo: p.retired ? '세상 뒤편' : p.gen >= player.gen + 2 && p.status === 'independent' ? '손주 세대' : STATUS_KO[p.status], heir: lineage.includes(p.id) && p !== player,
     immortal: p.immortal, innate: p.innate, married: p.married, parents: [...p.parents], adopted: !!p.adopted,
     traits: AXES.map((a) => ({ axis: a, value: p.traits[a] + 0 })), inherited: p.inherited ? { ...p.inherited } : null,
     look: look(p), avatar: avatarOf(p), stageLabel: p.status === 'resident' ? stageLabel(ageOf(p)) : null,
@@ -1453,11 +1668,11 @@ const moodOf = (s) => (s >= 12 ? '들떠 있음' : s >= 4 ? '좋음' : s > -4 ? 
 const VIEW_ORDER = ['spouse', 'lover', 'friend', 'acquaintance', 'stranger', 'estranged', 'deceased']
 function relationsView() {
   // 멀어진 사람은 목록에서 빠지고, 세상을 떠난 사람은 연인·배우자였을 때만 남긴다
-  const shown = rels.filter((r) => r.stage !== 'gone' && (r.stage !== 'deceased' || r.fixed || r.prevStage === 'spouse' || r.prevStage === 'lover'))
+  const shown = rels.filter((r) => r.stage !== 'gone' && (r.stage !== 'deceased' || r.fixed || r.kin || r.prevStage === 'spouse' || r.prevStage === 'lover'))
   return shown.sort((x, y) => VIEW_ORDER.indexOf(x.stage) - VIEW_ORDER.indexOf(y.stage) || (x.since ?? 0) - (y.since ?? 0)).map((r) => {
     const B = other(r)
     return {
-      id: B.id, name: B.name, stage: r.stage, stageKo: STAGE_KO[r.stage], romance: r.romance,
+      id: B.id, name: B.name, stage: r.stage, stageKo: r.kin && r.stage !== 'estranged' && r.stage !== 'deceased' ? KIN_KO[r.kin] : STAGE_KO[r.stage], romance: r.romance, kin: r.kin ?? null,
       bond: Math.round(r.bond) + 0, short: Math.round(r.short) + 0, peak: Math.round(r.peak) + 0, mood: moodOf(r.short),
       resent: Math.round(r.resent?.[B.id] ?? 0), focus: focusId === B.id, person: personView(B), isNew: !r.fixed && day - (r.since ?? 0) < 120,
       fixed: !!r.fixed, actions: personActions(r), gifts: giftsFor(r),
@@ -1488,7 +1703,8 @@ function snapshot() {
   return {
     day, year: yr, month: Math.min(12, Math.floor((day % 365) / 30.42) + 1), label: fmt(), ...seasonOf(),
     mode: curMode, dt: DT, over: ended, focusId, pregnant: !!pregnancy,
-    player: personView(player), relations: relationsView(), tree: treeNode(player),
+    player: personView(player), relations: relationsView(), tree: treeNode(people.get(rootId) ?? player),
+    generation: lineage.length, lineage: lineage.map((id) => people.get(id)?.name ?? '?'),
     pending: pendingView(), stats: { ...stats },
     ap: { left: actionPoints, max: apMax() }, selfActions: selfActions(), parenting: parentingView(), interactive, economy: economyView(),
   }
@@ -1534,7 +1750,7 @@ const personLog = (id) => (people.get(id)?.log ?? []).map((l) => ({ ...l }))
 const json = (v) => JSON.parse(JSON.stringify(v))
 function exportState() {
   return json({
-    v: 2, seed: SEED, day, rngState, recentEv, actionPoints, parentFocusId, mode: curMode, tone, nextId, nameIdx, logSeq, ended, focusId, playerId: player.id,
+    v: 2, seed: SEED, day, rngState, recentEv, actionPoints, parentFocusId, mode: curMode, tone, nextId, nameIdx, logSeq, ended, focusId, playerId: player.id, rootId, lineage,
     pregnancy: pregnancy ? { ...pregnancy, bearer: pregnancy.bearer.id, other: pregnancy.other.id } : null,
     people: [...people.values()], rels, stats, evStats, logs: logs.map(({ line, ...e }) => e),   // line은 CLI 전용이라 저장하지 않는다
     pending: pendingQueue.map((q) => (q.type === 'decision'
@@ -1550,6 +1766,7 @@ function importState(s) {
   actionPoints = s.actionPoints ?? apMax(); parentFocusId = s.parentFocusId ?? null
   people.clear(); for (const p of s.people) people.set(p.id, p)
   player = people.get(s.playerId)
+  rootId = s.rootId ?? s.playerId; lineage.length = 0; lineage.push(...(s.lineage ?? [s.playerId])); heirPending = null
   ensureEcon(player)   // 경제가 생기기 전 저장도 불러올 수 있게
   rels.length = 0; rels.push(...s.rels.map((r) => ({ since: 0, ...r })))
   pregnancy = s.pregnancy ? { ...s.pregnancy, bearer: people.get(s.pregnancy.bearer), other: people.get(s.pregnancy.other) } : null
@@ -1589,15 +1806,15 @@ function reportLines() {
   const printPerson = (p, depth) => {
     const pad = '  '.repeat(depth)
     const age = p.diedAge ?? p.lastSeenAge ?? ageOf(p)
-    const status = p.gen >= 3 && p.status === 'independent' ? '손주 세대' : STATUS_KO[p.status]
+    const status = p.retired ? '세상 뒤편' : p.gen >= player.gen + 2 && p.status === 'independent' ? '손주 세대' : STATUS_KO[p.status]
     const ageNote = p.status === 'departed' ? `마지막 소식 ${age}세` : `${age}세`
     out.push(`${pad}${depth ? '└ ' : ''}${p.name}${g(p)} (${p.gen}세대 · ${status}${p.immortal ? ' · 영생' : ''}) ${ageNote} | ${look(p)}`)
     const inh = p.inherited ? ' | 유전: ' + (AXES.filter((a) => p.inherited[a]).map((a) => `${a}←${p.inherited[a]}`).join(', ') || '없음') : ''
     out.push(`${pad}   성격: ${traitStr(p)}${inh}`)
-    for (const l of (p.gen >= 3 ? p.log.slice(-3) : p.log)) out.push(`${pad}   · [${l.when}] ${l.text}`)
+    for (const l of (p.gen >= 3 && !lineage.includes(p.id) ? p.log.slice(-3) : p.log)) out.push(`${pad}   · [${l.when}] ${l.text}`)
     for (const c of childrenOf(p)) printPerson(c, depth + 1)
   }
-  printPerson(player, 0)
+  printPerson(people.get(rootId) ?? player, 0)
   return out
 }
 
