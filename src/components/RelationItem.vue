@@ -23,6 +23,10 @@ export default {
     canFocus() { return this.rel.stage !== 'estranged' && this.rel.stage !== 'deceased' },
     showBond() { return this.rel.stage !== 'deceased' },
     meta() {
+      const taken = this.rel.person.taken ? `, ${this.rel.person.taken.label}` : ''
+      return this.baseMeta + taken
+    },
+    baseMeta() {
       if (this.rel.stage === 'estranged') return `${this.rel.person.age}세, 서운한 마음이 남아 있음`
       if (this.rel.stage === 'deceased') return `${this.rel.person.age}세에 떠남`
       return this.rel.fixed && !['lover', 'spouse'].includes(this.rel.stage)

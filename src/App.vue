@@ -83,7 +83,7 @@
         <section v-for="g in feedGroups" :key="g.when" class="diary__month">
           <h2 class="diary__when">{{ g.when }}</h2>
           <ol class="diary__list">
-            <li v-for="e in g.items" :key="e.id" class="line" :class="['is-' + e.tone, { 'is-moment': e.kind === 'moment' }]">
+            <li v-for="e in g.items" :key="e.id" class="line" :class="['is-' + e.tone, { 'is-moment': e.kind === 'moment', 'is-town': e.kind === 'town' }]">
               {{ e.choiceText ? e.text + ' ' + e.choiceText : e.text }}
             </li>
           </ol>
@@ -107,7 +107,7 @@
 
     <ShopSheet v-if="pane === 'shop' && snap.economy" :view="snap.economy" :result="actResult" @buy="(id) => doAct('buy', null, id)" @close="closePane" />
     <JobSheet v-if="pane === 'jobs' && snap.economy" :view="snap.economy" :result="actResult" @apply="(id) => doAct('apply', null, id)" @quit="doAct('quit')" @close="closePane" />
-    <PersonSheet v-if="sheetPerson" :person="sheetPerson" :log="sheetLog" :rel="sheetRel" :actions="sheetActions" :gifts="sheetRel ? sheetRel.gifts || [] : []" :ap="snap.ap" :result="actResult" :busy="!!snap.pending" @act="doAct" @close="closeSheet" />
+    <PersonSheet v-if="sheetPerson" :person="sheetPerson" :log="sheetLog" :rel="sheetRel" :actions="sheetActions" :gifts="sheetRel ? sheetRel.gifts || [] : []" :intros="sheetRel ? sheetRel.intros || [] : []" :ap="snap.ap" :result="actResult" :busy="!!snap.pending" @act="doAct" @close="closeSheet" />
   </div>
 </template>
 
@@ -118,6 +118,7 @@ import milestones from '../data/milestones.json'
 import npcs from '../data/npcs.json'
 import actions from '../data/actions.json'
 import economy from '../data/economy.json'
+import ties from '../data/ties.json'
 import { migrateLegacy, listSlots, loadSlot, saveSlot, deleteSlot, downloadState, readStateFile } from './saves.js'
 import ParentingPanel from './components/ParentingPanel.vue'
 import { createGame } from './engine/engine.js'
@@ -183,7 +184,7 @@ export default {
   beforeUnmount() { this.stop() },
   methods: {
     downloadState,
-    make(opts) { return markRaw(createGame({ events, milestones, npcs, actions, economy, interactive: true, ...opts })) },
+    make(opts) { return markRaw(createGame({ events, milestones, npcs, actions, economy, ties, interactive: true, ...opts })) },
     attach(game, slot) { this.game = game; this.slot = slot; this.message = ''; this.phase = 'play'; this.refresh() },
     startNew({ slot, name, gender }) { this.attach(this.make({ seed: Math.floor(Math.random() * 1e9), playerName: name, playerGender: gender, mode: 'slow' }), slot); this.persist() },
     loadSave(n) {

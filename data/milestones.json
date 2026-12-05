@@ -189,7 +189,8 @@
           "mood": {
             "gt": 3
           },
-          "noPartner": true
+          "noPartner": true,
+          "taken": false
         },
         "chancePer30d": 0.12,
         "hook": "confessed"

@@ -119,7 +119,8 @@ button { cursor: pointer; }
   &::before { content: ''; position: absolute; left: 0; top: .72em; width: 6px; height: 6px; border-radius: 50%; background: var(--surface-3); }
   &.is-good::before { background: var(--good); }
   &.is-bad::before { background: var(--bad); }
-  &.is-moment { font-weight: 700; } }
+  &.is-moment { font-weight: 700; }
+  &.is-town { color: var(--ink-soft); font-style: italic; } }
 .empty { color: var(--ink-soft); padding: 12px 0; }
 .diary > .btn--quiet { justify-self: start; margin-top: 8px; }
 
@@ -204,6 +205,13 @@ button { cursor: pointer; }
 .mini-bar { height: 4px; border-radius: 4px; background: var(--surface-3); position: relative; overflow: hidden;
   i { position: absolute; top: 0; bottom: 0; background: var(--good); &.pos { left: 50%; } &.neg { right: 50%; background: var(--bad); } } }
 .mini-val { text-align: right; font-variant-numeric: tabular-nums; }
+
+// ---------- 마을 사람들끼리의 사이 ----------
+.ties { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.ties__item { display: inline-flex; gap: 6px; align-items: baseline; padding: 3px 10px; border-radius: 8px; background: var(--surface-2); font-size: 13px;
+  &.is-dating, &.is-married { background: var(--accent-soft); color: var(--accent); }
+  &.is-rival { box-shadow: inset 0 0 0 1px var(--bad); } }
+.ties__stage { font-size: 11px; color: var(--ink-faint); }
 
 // ---------- 인물 시트 추가 ----------
 .sheet__bio { font: 400 16px/1.7 var(--serif); margin-bottom: 8px; }

@@ -22,6 +22,12 @@
         <p v-if="person.secret">{{ person.secret }}</p>
         <p v-else class="sheet__secret-lock">아직 모른다. 더 가까워지면 알게 될지도.</p>
       </div>
+      <template v-if="person.ties && person.ties.length">
+        <h3 class="sheet__h">마을 사람들과</h3>
+        <ul class="ties">
+          <li v-for="t in person.ties" :key="t.id" class="ties__item" :class="'is-' + t.stage"><span>{{ t.name }}</span><span class="ties__stage">{{ t.stageKo }}</span></li>
+        </ul>
+      </template>
       <p v-if="person.twin" class="note">{{ person.identical ? '일란성 ' : '' }}쌍둥이: {{ person.twin }}</p>
       <p v-if="person.quest" class="note">영생의 길 {{ person.quest.stage }}/{{ person.quest.total }}단계</p>
       <p v-if="person.conv" class="note">전환 의식 {{ person.conv.stage }}/{{ person.conv.total }}단계</p>
@@ -40,6 +46,16 @@
             <button v-for="g in gifts" :key="g.id" class="act" type="button" :disabled="!g.ok || busy" @click="$emit('act', 'give', person.id, g.id)">
               <span>{{ g.label }} <span class="count">{{ g.count }}</span></span>
               <span v-if="g.reason || g.hint" class="act__sub">{{ g.reason || g.hint }}</span>
+            </button>
+          </div>
+        </template>
+        <template v-if="intros.length">
+          <h3 class="sheet__h">소개해 주기</h3>
+          <p v-if="introBlocked" class="note">{{ introBlocked }}</p>
+          <div v-else class="acts">
+            <button v-for="o in intros" :key="o.id" class="act" type="button" :disabled="!o.ok || busy" @click="$emit('act', 'introduce', person.id, o.id)">
+              <span>{{ o.name }}</span>
+              <span v-if="o.reason" class="act__sub">{{ o.reason }}</span>
             </button>
           </div>
         </template>
@@ -70,11 +86,15 @@ export default {
   components: { PersonAvatar },
   props: {
     person: { type: Object, required: true }, log: { type: Array, default: () => [] },
-    rel: { type: Object, default: null }, actions: { type: Array, default: () => [] }, gifts: { type: Array, default: () => [] },
+    rel: { type: Object, default: null }, actions: { type: Array, default: () => [] }, gifts: { type: Array, default: () => [] }, intros: { type: Array, default: () => [] },
     ap: { type: Object, default: () => ({ left: 0, max: 0 }) }, result: { type: Object, default: null }, busy: Boolean,
   },
   emits: ['close', 'act'],
   mounted() { this.$refs.panel.focus() },
+  computed: {
+    // 쿨다운이나 남은 시간 때문에 모두 막혔으면 이름을 늘어놓지 않고 이유만 한 줄로
+    introBlocked() { return this.intros.length && this.intros.every((o) => !o.ok) ? this.intros[0].reason : null },
+  },
   methods: {
     barStyle(v) { return { width: `${Math.abs(v) * 5}%` } },
   },

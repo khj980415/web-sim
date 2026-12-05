@@ -7,7 +7,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "sim": "node sim.js",
-    "test": "node --test tests/game-data.test.mjs tests/engine.test.mjs"
+    "test": "node --test tests/game-data.test.mjs tests/engine.test.mjs tests/ties.test.mjs"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.0.10",

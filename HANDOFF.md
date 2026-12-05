@@ -29,6 +29,7 @@ data/events.json, data/milestones.json   게임 데이터 (events.json의 _doc�
 data/economy.json                        돈: 생활비, 직업 12개, 상점 물건, 선물 반응 글 (_doc에 필드 설명)
 data/npcs.json                           직접 쓴 주요 인물 18명 (arrive start 10명 + later 8명, 떠나지 않음)
 data/actions.json                        플레이어 행동, 한 턴 행동 횟수, 양육 행동
+data/ties.json                           마을 인물끼리의 관계: 빈도 숫자(config), 소식 글(news), 소개하기 글, 끼어드는 장면(scenes)
 src/saves.js                             저장 칸 3개, 파일 내보내기/불러오기
 src/engine/game-data.js                  조건 평가·검증 (validateEvents/validateMilestones)
 src/engine/engine.js                     createGame(opts) — Node/브라우저 공용 엔진
@@ -39,13 +40,13 @@ tests/                                   node:test
 ```
 - `npm run dev` / `npm run build` / `npm run preview`
 - `node sim.js [seed] [years] [fast|slow]` (EVENTS=1, DEBUG=1, PLAYER_GENDER=M)
-- `npm test` (= `node --test tests/game-data.test.mjs tests/engine.test.mjs`; Node 22에서 `node --test tests/`는 실패)
+- `npm test` (= `node --test tests/game-data.test.mjs tests/engine.test.mjs tests/ties.test.mjs`; Node 22에서 `node --test tests/`는 실패)
 - 엔진 API: `advance()`→{over,blocked}, `choose(id)`, `act(행동id, 대상id)`, `setParentFocus(id)`, `setMode`, `setFocus(id)`, `snapshot()`, `personLog(id)`, `exportState()/importState()`, `logs`. interactive:true면 선택지 이벤트가 대기열에 쌓이고 choose 전까지 시간이 멈춤.
 - 화면 저장은 localStorage `oraora-slot-1~3`에 exportState(v2)를 자동 저장. 예전 `oraora-save-v1`은 1번 칸으로 옮김. v1 저장도 불러올 수 있음.
 - 대기열(pendingQueue)은 두 종류: type 'event'(이벤트 선택지)와 type 'decision'(quest/convert/childImmortal/familySplit). 자동 시뮬레이션에서는 봇이 바로 고른다.
 
 ## 5. 지금까지 한 일
-- 설계 확정, JSON 분리와 검증기(상세 한국어 오류), 테스트 20개 통과.
+- 설계 확정, JSON 분리와 검증기(상세 한국어 오류), 테스트 48개 통과(tests/ties.test.mjs 포함).
 - 엔진을 브라우저 공용으로 분리(CLI 출력은 분리 전과 바이트 동일), 저장/불러오기 일치 테스트.
 - 이벤트·선택지 임시 문장 추가.
 - 새 인물 등장/퇴장: milestones.json의 social(maxActive, meetPer30d, names, drift). hook meet/parted. 멀어진 사람은 status departed, 관계 stage gone(목록에서 빠짐).
@@ -68,10 +69,11 @@ tests/                                   node:test
 - 이벤트 hook work(일터, 전용 사건은 npc), life(상대 없는 생활·돈 사건), broke. 효과 money, perf. 조건 money, employed, job, perf. 결혼식 방식마다 비용, 돈 빌려주기 → 갚음 연쇄.
 - 상점 37개: gift(인물마다 loved/hated, 무작위 인물은 사람마다 정해진 숨은 취향), ring(청혼 확률 +0.3, 쓰면 사라짐; actions.json의 boost), self(내 성격), home(아늑함 → 배우자 기분), kid(양육 대상 아이 성격). 사는 데는 시간이 안 든다. 선물은 인물 카드에서 준다(시간 1). 잘 아는 주요 인물(유대 최고치 30 이상)이나 한 번 줘 본 물건은 취향 힌트가 보인다. actions.json에 cost(돈) 필드.
 - 시뮬레이션 봇(interactive 아님)은 일자리를 스스로 구한다. 40년 자동: 20년 차 저축 중간값 약 1억 1천만 원.
+- 마을 관계(ties.json, 엔진의 tieStep): 주인공과 이어진 성인 NPC끼리 사이(ties: aff -100~100, 단계 known→friend→dating→married, 다툼이 크면 rival). 궁합으로 저절로 오르내리고, 다툼은 마을 전체에서 가끔 한 번. 일기에는 친구 이상인 사람의 소식이나 큰 소식(연애, 결혼, 이별)만 오른다(kind 'town', 친구가 된 소식은 minor). 장면(결정 key 'tie'): 다툼 중재/편들기, 결혼식, 짝사랑 상대가 다른 사람과 사귐(heartbreak), 내 연인이 다른 사람과 가까워짐(jealousPartner), 나를 좋아하던 사람이 내 연인을 질투(jealousAdmirer). 장면 사이 최소 간격 sceneCooldownDays. 친구가 자기 친구를 소개해 줌(새 만남). 플레이어 행동 introduce(인물 카드 '소개해 주기', 쿨다운 90일): 친구 둘을 이어 줌, 잘 맞으면 친구가 되고 가끔 불꽃(spark, 연애 확률 ×2). 조건 키 taken(상대가 마을에서 연애 중/결혼): 상대가 먼저 고백하지 않고, 내 고백은 어렵다(chance per taken -0.3). 고백이 성공하면 원래 연인과 헤어지고 앙숙이 된다(stolen). ties가 없으면 기능이 꺼지고 예전과 같다. 저장에 ties, tieSceneAt.
 - Vue 화면: 시작 화면, 날짜/계절, 시간 컨트롤, 일기장, 선택 카드, 나/관계/가계도, 인물 시트(성격·생애 기록), SVG 아바타(유전자 반영), 함께 보내기(포커스), 이어하기.
 
 ## 6. 예정된 작업 / 알려진 한계
-1. 행동 확장: 사람끼리의 관계(친구의 친구, 소개), 선물 종류(likes/dislikes와 연결), 인물끼리의 이야기(오마르의 편지 → 그레타 같은 교차 이벤트).
+1. 행동 확장: 인물끼리의 이야기(오마르의 편지 → 그레타 같은 교차 이벤트, 주요 인물 쌍 전용 장면). 사람끼리의 관계는 아래 '마을 관계'로 들어감.
 2. 세대 교체: 주인공 사후 자녀로 이어 하기(후계자 플레이). 지금은 주인공이 죽으면 끝난다.
 3. 양육: 부모-자녀 관계 수치(지금은 함께한 횟수만), 성장 단계별 양육 이벤트.
 4. 영생 퀘스트 결과 글(성공/실패/좌절)과 그레타 비밀과의 연결 이벤트.

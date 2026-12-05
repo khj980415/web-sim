@@ -14,8 +14,9 @@ const OPS = {
 }
 // npc: 상대 주요 인물 id(npcs.json), kids: 함께 사는 어린 자녀 수, married: 주인공에게 배우자가 있는가, age: 주인공 나이, immortal: 주인공이 영생인가
 // money: 주인공의 돈, employed: 일하는 중인가, job: 직업 id(economy.json), perf: 직장 평판
+// taken: 상대가 마을의 다른 사람과 연애 중이거나 결혼했는가 (ties.json)
 // stage: 상대와의 관계 단계(문자열), sameSex: 상대(상대가 없으면 배우자)가 주인공과 같은 성별인가, questOpen: 영생의 길 단서를 얻었는가
-const COND_KEYS = ['short', 'bond', 'peak', 'mood', 'romance', 'noPartner', 'npc', 'kids', 'married', 'age', 'immortal', 'money', 'employed', 'job', 'perf', 'stage', 'sameSex', 'questOpen']
+const COND_KEYS = ['short', 'bond', 'peak', 'mood', 'romance', 'noPartner', 'npc', 'kids', 'married', 'age', 'immortal', 'money', 'employed', 'job', 'perf', 'stage', 'sameSex', 'questOpen', 'taken']
 const FLAG_RE = /^flag:[A-Za-z0-9_]+$/   // "flag:promised": true  → 관계에 promised 표식이 있는가
 const NAME_RE = /^[A-Za-z0-9_]+$/
 const RULES = ['similar', 'higher', 'min']
@@ -280,7 +281,7 @@ export function validateNpcs(data, { axes, stages }) {
 }
 
 // ---------- data/actions.json: 플레이어가 고르는 행동 ----------
-const CHANCE_KEYS = ['bond', 'mood', 'peak', 'resent']
+const CHANCE_KEYS = ['bond', 'mood', 'peak', 'resent', 'taken']
 function checkChance(c, where, errs) {
   if (c === undefined || (isNum(c) && c >= 0 && c <= 1)) return
   if (!c || typeof c !== 'object' || !isNum(c.base)) return errs.push(`${where}: chance는 0~1 숫자이거나 { base, per, min, max }`)
@@ -438,5 +439,45 @@ export function validateEconomy(data, { axes }) {
   })
   for (const k of ['loved', 'liked', 'hated']) if (!isTextish(data.giftTexts?.[k])) errs.push(`giftTexts.${k}: 문자열 배열`)
   fail('economy.json', errs)
+  return data
+}
+
+// ties.json: 마을 인물끼리의 관계 (config 숫자, news 글, introduce 글, scenes 장면)
+const TIE_NEWS = ['friend', 'fight', 'rival', 'makeUp', 'dating', 'married', 'breakup', 'divorce', 'widowed', 'stolen', 'introduced']
+const TIE_STAGES = ['known', 'friend', 'rival', 'dating', 'married']
+const TIE_SCENES = ['fight', 'wedding', 'heartbreak', 'jealousPartner', 'jealousAdmirer']
+const TIE_FX = ['a', 'b', 'partner', 'tie', 'tieStage']
+export function validateTies(data, { axes = ['사교성', '다정함', '계획성', '안정성', '호기심', '친밀욕구'] } = {}) {
+  const errs = []
+  if (!data || typeof data !== 'object') throw new Error('ties.json: 객체가 필요합니다')
+  for (const [k, v] of Object.entries(data.config ?? {})) if (!isNum(v)) errs.push(`config.${k}: 숫자여야 합니다`)
+  for (const k of TIE_NEWS) if (!isTextish(data.news?.[k])) errs.push(`news.${k}: 문자열 또는 문자열 배열이 필요합니다`)
+  for (const k of ['success', 'spark', 'fail']) if (!isTextish(data.introduce?.[k])) errs.push(`introduce.${k}: 문자열 또는 문자열 배열이 필요합니다`)
+  for (const name of TIE_SCENES) {
+    const sc = data.scenes?.[name]
+    const w = `scenes.${name}`
+    if (!sc) { errs.push(`${w}: 장면이 필요합니다`); continue }
+    for (const k of ['title', 'text']) if (typeof sc[k] !== 'string' || !sc[k]) errs.push(`${w}.${k}: 문자열이 필요합니다`)
+    if (!Array.isArray(sc.choices) || sc.choices.length < 2) { errs.push(`${w}.choices: 선택지가 2개 이상 필요합니다`); continue }
+    const ids = new Set()
+    sc.choices.forEach((c, i) => {
+      const cw = `${w}.choices[${i}]${c?.id ? ` (${c.id})` : ''}`
+      if (!c || typeof c.id !== 'string' || !NAME_RE.test(c.id)) return errs.push(`${cw}: id(영문/숫자/_)가 필요합니다`)
+      if (ids.has(c.id)) errs.push(`${cw}: id 중복`)
+      ids.add(c.id)
+      for (const k of ['text', 'result']) if (typeof c[k] !== 'string' || !c[k]) errs.push(`${cw}.${k}: 문자열이 필요합니다`)
+      for (const [k, v] of Object.entries(c.effects ?? {})) {
+        if (!TIE_FX.includes(k)) { errs.push(`${cw}.effects: 알 수 없는 키 "${k}" (사용 가능: ${TIE_FX.join(', ')})`); continue }
+        if (k === 'tie' && !isNum(v)) errs.push(`${cw}.effects.tie: 숫자여야 합니다`)
+        else if (k === 'tieStage' && !TIE_STAGES.includes(v)) errs.push(`${cw}.effects.tieStage: ${TIE_STAGES.join(', ')} 중 하나`)
+        else if (['a', 'b', 'partner'].includes(k)) for (const [kk, vv] of Object.entries(v ?? {})) if (!['short', 'bond'].includes(kk) || !isNum(vv)) errs.push(`${cw}.effects.${k}.${kk}: short 또는 bond 숫자`)
+      }
+      ;(c.weightBy ?? []).forEach((wb, j) => {
+        if (!axes.includes(wb?.axis)) errs.push(`${cw}.weightBy[${j}].axis: 알 수 없는 성격 축 "${wb?.axis}"`)
+        if (!isNum(wb?.per)) errs.push(`${cw}.weightBy[${j}].per: 숫자여야 합니다`)
+      })
+    })
+  }
+  fail('ties.json', errs)
   return data
 }
