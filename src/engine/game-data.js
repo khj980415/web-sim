@@ -20,7 +20,7 @@ const FLAG_RE = /^flag:[A-Za-z0-9_]+$/   // "flag:promised": true  → 관계에
 const NAME_RE = /^[A-Za-z0-9_]+$/
 const RULES = ['similar', 'higher', 'min']
 const MILESTONE_EFFECTS = ['marry']
-export const HOOKS = ['contact', 'marry', 'birth', 'independent', 'estranged', 'reconciled', 'meet', 'parted', 'adopt', 'confessed', 'proposed', 'twins', 'work', 'life', 'broke']
+export const HOOKS = ['contact', 'marry', 'birth', 'independent', 'estranged', 'reconciled', 'meet', 'parted', 'adopt', 'confessed', 'proposed', 'twins', 'work', 'life', 'broke', 'heir']
 // stage: 관계 단계를 바꾼다 (lover/spouse/friend/estranged). contact: 그 사람과 일상 이벤트를 N번 더 겪는다. resent: 상대의 앙금 ±
 // money: 주인공의 돈 ±, perf: 직장 평판 ± (승진에 쓰임)
 const EFFECT_KEYS = ['short', 'bond', 'setFlag', 'clearFlag', 'next', 'afterDays', 'stage', 'contact', 'resent', 'money', 'perf', 'unlock', 'later']
@@ -302,7 +302,7 @@ function checkChance(c, where, errs) {
   }
   for (const k of ['min', 'max']) if (c[k] !== undefined && !(isNum(c[k]) && c[k] >= 0 && c[k] <= 1)) errs.push(`${where}.${k}: 0~1 숫자`)
 }
-const SPECIAL_ACTIONS = ['questStart', 'convertStart']
+const SPECIAL_ACTIONS = ['questStart', 'convertStart', 'retire']
 const isTextish = (t) => typeof t === 'string' || (Array.isArray(t) && t.length > 0 && t.every((x) => typeof x === 'string'))
 export function validateActions(data, { axes, stages }) {
   const errs = []

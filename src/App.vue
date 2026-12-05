@@ -10,14 +10,15 @@
         <PersonAvatar :avatar="snap.player.avatar" :size="64" bg="var(--surface-2)" />
         <div class="me__body">
           <p class="me__name">{{ snap.player.name }}</p>
-          <p class="me__meta">{{ snap.player.age }}세<template v-if="snap.player.immortal">, 영생</template></p>
+          <p class="me__meta">{{ snap.player.age }}세<template v-if="snap.player.immortal">, 영생</template><template v-if="snap.generation > 1">, {{ snap.generation }}대째</template></p>
+          <p v-if="snap.generation > 1" class="me__lineage">{{ snap.lineage.join(' → ') }}</p>
           <button class="link" type="button" @click="open(snap.player.id)">성격과 기록</button>
         </div>
       </section>
       <p v-if="snap.pregnant" class="note">새로운 소식을 기다리고 있어요.</p>
       <p v-if="snap.player.quest" class="note">영생의 길 {{ snap.player.quest.stage }}/{{ snap.player.quest.total }}단계를 걷는 중</p>
       <div v-for="a in snap.selfActions" :key="a.id" class="quest-card" :class="{ 'is-locked': !a.ok }">
-        <p class="quest-card__h">📜 {{ a.label }}</p>
+        <p class="quest-card__h">{{ a.id === 'retire' ? '🌫️' : '📜' }} {{ a.label }}</p>
         <p v-if="a.desc" class="quest-card__desc">{{ a.desc }}</p>
         <p v-if="a.reason" class="quest-card__lock" role="note">{{ a.reason }}</p>
         <button v-else class="btn btn--accent quest-card__go" type="button" :disabled="!!snap.pending" @click="doAct(a.id, snap.player.id)">떠나기</button>
@@ -65,7 +66,7 @@
 
       <div v-if="snap.over" class="ask ask--end">
         <p class="ask__title">이야기가 조용히 마무리되었어요</p>
-        <p class="ask__text">{{ snap.player.name }}의 시간은 여기까지예요. 남은 가족과 기록은 가계도에서 볼 수 있어요.</p>
+        <p class="ask__text">{{ snap.player.name }}의 시간은 여기까지예요. 뒤를 이을 어른이 된 자녀가 없거나, 여기서 마치기로 했어요. 남은 가족과 기록은 가계도에서 볼 수 있어요.</p>
         <button class="btn btn--accent" type="button" @click="restart">새 이야기 시작하기</button>
       </div>
 
@@ -156,6 +157,7 @@ import JobSheet from './components/JobSheet.vue'
 // 사람 목록 묶음: 단계별로 나누고, 사람이 많은 묶음(지인, 새로 만난 사람)은 처음에 접어 둔다
 const GROUPS = [
   { key: 'close', label: '연인과 배우자', stages: ['spouse', 'lover'], open: true },
+  { key: 'kin', label: '가족', kin: true, open: true },
   { key: 'neighbor', label: '이웃', neighbor: true, open: true },
   { key: 'friend', label: '친구', stages: ['friend'], open: true },
   { key: 'acq', label: '지인', stages: ['acquaintance'], open: false },
@@ -177,7 +179,7 @@ export default {
     shownMonths() { return this.months.slice(0, this.monthLimit) },
     // 이웃은 연인·배우자가 아니면 "이웃" 묶음에, 나머지는 단계별 묶음에
     relGroups() {
-      const inGroup = (g, r) => (g.neighbor ? r.fixed && !['spouse', 'lover'].includes(r.stage) : g.stages.includes(r.stage) && (!r.fixed || g.key === 'close'))
+      const inGroup = (g, r) => (g.kin ? !!r.kin : r.kin ? false : g.neighbor ? r.fixed && !['spouse', 'lover'].includes(r.stage) : g.stages.includes(r.stage) && (!r.fixed || g.key === 'close'))
       return GROUPS.map((g) => ({ ...g, items: this.snap.relations.filter((r) => inGroup(g, r)) })).filter((g) => g.items.length)
     },
     sheetRel() { return this.sheetId == null ? null : this.snap.relations.find((r) => r.id === this.sheetId) ?? null },

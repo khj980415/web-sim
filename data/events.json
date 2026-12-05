@@ -2,7 +2,7 @@
   "schema": 2,
   "_doc": {
     "event": "관계 이벤트 하나. 같은 데이터를 Node 시뮬레이션, Vue, Phaser 어디서든 그대로 읽는다.",
-    "hook": "이벤트가 나오는 시점. contact(기본, 만나서 생기는 일상 이벤트) / marry(결혼) / birth(출산) / twins(쌍둥이 출산, 없으면 birth를 씀) / independent(자녀 독립) / estranged(단절) / reconciled(재회) / meet(새 인물을 처음 만남, 나중에 오는 주요 인물의 도착 포함) / parted(가까워지지 못한 사람이 떠남) / adopt(입양) / confessed(상대가 먼저 고백) / proposed(상대가 먼저 청혼). confessed/proposed는 선택지 효과의 stage로 관계가 바뀐다. 해당 시점이 오면 그 hook의 이벤트 중 하나가 가중치대로 뽑힌다. 그 인물 전용(npc) 이벤트가 있으면 그것이 먼저다.",
+    "hook": "이벤트가 나오는 시점. contact(기본, 만나서 생기는 일상 이벤트) / marry(결혼) / birth(출산) / twins(쌍둥이 출산, 없으면 birth를 씀) / independent(자녀 독립) / estranged(단절) / reconciled(재회) / meet(새 인물을 처음 만남, 나중에 오는 주요 인물의 도착 포함) / parted(가까워지지 못한 사람이 떠남) / adopt(입양) / confessed(상대가 먼저 고백) / proposed(상대가 먼저 청혼) / heir(자녀가 주인공의 뒤를 이은 순간. {prev}=앞 세대 주인공, {name}=살아 있는 다른 부모가 있으면 그 사람). confessed/proposed는 선택지 효과의 stage로 관계가 바뀐다. 해당 시점이 오면 그 hook의 이벤트 중 하나가 가중치대로 뽑힌다. 그 인물 전용(npc) 이벤트가 있으면 그것이 먼저다.",
     "base": "contact 이벤트의 기본 변화량. 양수는 좋은 일, 음수는 나쁜 일. 두 사람의 성격 궁합에 따라 실제 변화량이 달라진다. 다른 hook이나 chainOnly 이벤트는 생략 가능.",
     "axes / rule": "궁합 계산에 쓰는 성격 축과 방식. similar = 비슷할수록 좋음 / higher = 높을수록 좋음 / min = 둘 중 낮은 쪽이 낮으면 나쁜 일이 커짐.",
     "minStage": "이 관계 단계 이상에서만 발생 (stranger < acquaintance < friend < lover < spouse).",
@@ -9316,6 +9316,89 @@
           "effects": [
             {
               "short": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "heir_first_morning",
+      "hook": "heir",
+      "text": [
+        {
+          "when": {
+            "married": true
+          },
+          "text": "{prev}의 방을 정리하다가 낡은 수첩을 찾았다. 마을 사람들 이름 옆에 짧은 메모가 빼곡하다. 배우자가 어깨 너머로 들여다본다."
+        },
+        {
+          "text": "{prev}의 방을 정리하다가 낡은 수첩을 찾았다. 마을 사람들 이름 옆에 짧은 메모가 빼곡하다. '빵집 주인: 생일에 꼭 들를 것.'"
+        }
+      ],
+      "choices": [
+        {
+          "id": "follow",
+          "text": "수첩에 적힌 대로 해 보기로 했다. {prev}이(가) 걷던 길을 따라 걸어 보는 것도 나쁘지 않다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.6
+            }
+          ]
+        },
+        {
+          "id": "own_way",
+          "text": "수첩을 서랍에 넣었다. 고마운 일이지만, 사람은 내 방식대로 만나고 싶다.",
+          "weightBy": [
+            {
+              "axis": "호기심",
+              "per": 0.6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "heir_parent_left",
+      "hook": "heir",
+      "when": {
+        "stage": "friend"
+      },
+      "weight": 2,
+      "text": "장례가 끝난 밤, {name}이(가) 부엌 식탁에 혼자 앉아 있었다. \"이제 네가 이 집 사람들 챙겨야겠다.\" 웃으려다 마는 얼굴이었다.",
+      "effects": [
+        {
+          "short": 2
+        }
+      ],
+      "choices": [
+        {
+          "id": "hold",
+          "text": "말없이 옆에 앉아 손을 잡았다. 차가 다 식을 때까지 그러고 있었다.",
+          "weightBy": [
+            {
+              "axis": "다정함",
+              "per": 0.6
+            }
+          ],
+          "effects": [
+            {
+              "bond": 3
+            }
+          ]
+        },
+        {
+          "id": "promise",
+          "text": "\"걱정 마. 내가 잘할게.\" 사실은 나도 하나도 자신이 없었다.",
+          "weightBy": [
+            {
+              "axis": "계획성",
+              "per": 0.5
+            }
+          ],
+          "effects": [
+            {
+              "short": 2
             }
           ]
         }

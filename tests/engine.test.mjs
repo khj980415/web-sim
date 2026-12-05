@@ -313,3 +313,123 @@ test('경제: 자동 진행에서도 돈이 오가고 돈 이벤트가 일어난
   assert.notEqual(e.money, load('economy.json').startMoney)
   assert.ok(moneyEvents > 5)
 })
+
+// ---------- 후계자 플레이 ----------
+// 저장 상태를 고쳐서 "곧 세상을 떠날 주인공 + 어른이 된 자녀"를 만든다
+function heirSetup(o = {}) {
+  const g0 = make({ interactive: true }); play(g0, 24); settle(g0)
+  const st = g0.exportState()
+  const me = st.people.find((p) => p.id === st.playerId)
+  me.born = st.day - (o.age ?? 110) * 365
+  me.money = 1000
+  if (o.immortal) me.immortal = true
+  const kid = (name, age, extra = {}) => {
+    const p = { id: st.nextId++, name, born: st.day - age * 365, frozenDays: 0, immortal: false, genes: me.genes, traits: { ...me.traits }, inherited: null, gender: 'F', innate: false, quest: null, conv: null, gen: 2, parents: [me.id], status: 'independent', married: false, kids: 0, log: [], stageLabel: null, ...extra }
+    st.people.push(p); return p
+  }
+  const heir = o.noKids ? null : kid('이음', 30, o.heir ?? {})
+  const live = st.rels.filter((r) => ['acquaintance', 'friend', 'stranger'].includes(r.stage))
+  const friend = live[0], foe = live[1]
+  Object.assign(friend, { stage: 'friend', bond: 50, peak: 50 })
+  Object.assign(foe, { stage: 'estranged', bond: 10, peak: 60, resent: { [me.id]: 40, [foe.b]: 50 } })
+  return { st, me, heir, friendId: friend.b, foeId: foe.b, kid }
+}
+const untilSuccession = (g) => {
+  for (let i = 0; i < 400 && !g.over; i++) {
+    const p = g.snapshot().pending
+    if (p?.key === 'succession') return p
+    if (p) g.choose(p.choices[0].id); else g.advance()
+  }
+  return null
+}
+
+test('후계자: 주인공이 떠나면 어른이 된 자녀를 골라 이어 가고, 인연·원한·유산을 물려받는다', () => {
+  const { st, me, heir, friendId, foeId } = heirSetup()
+  const g = make({ interactive: true, seed: 5 }); g.importState(st)
+  const card = untilSuccession(g)
+  assert.ok(card, '뒤를 이을 사람을 묻는 카드가 나와야 함')
+  assert.equal(g.over, false)
+  assert.deepEqual(card.choices.map((c) => c.id), [`heir_${heir.id}`, 'end'])
+  // 고르기 전에 저장/불러오기해도 같은 카드가 남는다
+  const b = make({ interactive: true, seed: 9 }); b.importState(g.exportState())
+  assert.deepEqual(b.snapshot().pending, g.snapshot().pending)
+
+  g.choose(`heir_${heir.id}`)
+  const s = g.snapshot()
+  assert.equal(s.player.id, heir.id)
+  assert.equal(s.generation, 2)
+  assert.deepEqual(s.lineage, [me.name, '이음'])
+  assert.equal(s.tree.id, me.id, '가계도는 처음 주인공부터')
+  const friend = s.relations.find((r) => r.id === friendId)
+  assert.ok(friend && friend.bond < 50 && friend.bond >= 20, `물려받은 인연은 줄어든 유대로 이어진다 (${friend?.bond})`)
+  const foe = s.relations.find((r) => r.id === foeId)
+  assert.equal(foe.stage, 'estranged', '원한도 물려받는다')
+  assert.ok(foe.resent > 0 && foe.resent <= 30)
+  assert.ok(s.economy.money >= 900, `유산 (${s.economy.money})`)
+  assert.equal(g.advance().over, false)
+  assert.ok(g.personLog(heir.id).some((l) => l.type === 'heir'))
+})
+
+test('후계자: 어른이 된 자녀가 없거나 마치기로 하면 이야기가 끝난다', () => {
+  const a = heirSetup({ noKids: true })
+  const g = make({ interactive: true }); g.importState(a.st)
+  assert.equal(untilSuccession(g), null)
+  assert.equal(g.over, true)
+
+  const b = heirSetup()
+  const h = make({ interactive: true }); h.importState(b.st)
+  untilSuccession(h)
+  h.choose('end')
+  assert.equal(h.over, true)
+  assert.equal(h.snapshot().player.id, b.me.id)
+})
+
+test('후계자: 따로 살며 결혼한 자녀는 배우자와 어린 아이들을 데리고 온다', () => {
+  const { st, heir, kid } = heirSetup({ heir: { married: true, kids: 1 } })
+  const gc = kid('손주', 5, { gen: 3, parents: [heir.id] })
+  const g = make({ interactive: true }); g.importState(st)
+  untilSuccession(g)
+  g.choose(`heir_${heir.id}`)
+  const s = g.snapshot()
+  const sp = s.relations.find((r) => r.stage === 'spouse')
+  assert.ok(sp, '배우자가 생긴다')
+  const c = s.tree.children.find((x) => x.id === heir.id).children.find((x) => x.id === gc.id)
+  assert.equal(c.status, 'resident', '어린 아이는 함께 산다')
+  assert.ok(c.parents.includes(sp.id))
+})
+
+test('후계자: 영생자는 스스로 물러나며 뒤를 넘길 수 있고, 그만둘 수도 있다', () => {
+  const { st, me, heir } = heirSetup({ age: 40, immortal: true })
+  const g = make({ interactive: true }); g.importState(st)
+  const retire = g.snapshot().selfActions.find((a) => a.id === 'retire')
+  assert.ok(retire?.ok, '물러나기 행동이 보인다')
+  const ap = g.snapshot().ap.left
+  g.act('retire', me.id)
+  assert.deepEqual(g.snapshot().pending.choices.map((c) => c.id), [`heir_${heir.id}`, 'stay'])
+  g.choose('stay')
+  assert.equal(g.snapshot().ap.left, ap, '그만두면 시간을 돌려받는다')
+  g.act('retire', me.id)
+  g.choose(`heir_${heir.id}`)
+  const s = g.snapshot()
+  assert.equal(s.player.id, heir.id)
+  const old = s.tree
+  assert.equal(old.status, 'departed')
+  assert.equal(old.statusKo, '세상 뒤편')
+  assert.equal(old.immortal, true)
+})
+
+test('후계자: 자동 진행에서는 알아서 이어 간다', () => {
+  const { st, heir } = heirSetup()
+  const g = make({ seed: 4 }); g.importState(st)
+  for (let i = 0; i < 300 && g.snapshot().generation === 1; i++) g.advance()
+  assert.equal(g.snapshot().player.id, heir.id)
+  assert.equal(g.over, false)
+})
+
+test('후계자: 여러 세대를 이어 가도 저장이 커지지 않는다', () => {
+  const g = make({ seed: 1, mode: 'fast' })
+  while (g.day < 250 * 365 && !g.over) g.advance()
+  const s = g.snapshot(), st = g.exportState()
+  assert.ok(s.generation >= 2, `세대 ${s.generation}`)
+  assert.ok(st.people.length < 150, `people ${st.people.length}`)
+})
