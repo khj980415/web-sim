@@ -1120,6 +1120,7 @@ function becomeHeir(prev, h) {
   h.status = 'player'
   h.quest = null
   player = h
+  ensureWishes(h)   // 이어 받은 사람은 자기 소원 목록으로 시작한다
   lineage.push(h.id)
   focusId = null
   parentFocusId = null
@@ -1693,6 +1694,7 @@ function decisionChoices(q) {
   if (q.key === 'tie') {
     const sc = TIES?.scenes[q.data.scene]
     return (sc?.choices ?? []).map((c) => ({ id: c.id, text: renderTie(c.text, people.get(q.data.a), people.get(q.data.b)) }))
+  }
   if (q.key === 'succession') {
     const d2 = DECISIONS.succession?.choices ?? {}
     const out = heirsOf(q).map((c) => ({ id: `heir_${c.id}`, text: tpl(d2.pick ?? '{child}의 삶으로 이어 간다', { child: c.name }) + ` (${ageOf(c)}세, ${heirRole(c)})` }))
@@ -1718,6 +1720,7 @@ function decisionInfo(q) {
     const sc = TIES?.scenes[q.data.scene]
     const A = people.get(q.data.a), B = people.get(q.data.b)
     return { title: renderTie(sc?.title ?? '마을 소식', A, B), text: renderTie(sc?.text, A, B) }
+  }
   if (q.key === 'succession') {
     const d2 = DECISIONS.succession ?? {}
     const prev = people.get(q.targetId)
@@ -2187,9 +2190,8 @@ function choose(choiceId) {
   curOrigin = { when: fmt(), eventId: q.ev.id, choiceId: picked.id, asked: true }
   applyEffects(picked.effects, q.r)
   evStats.chosen++
-  logEvent(q.ev, q.r, picked, q.extra)
-  checkWishes()
   const entry = logEvent(q.ev, q.r, picked, { ...q.extra, asked: true })
+  checkWishes()
   curOrigin = null
   return { feedback: entry.feedback }
 }

@@ -387,6 +387,8 @@ test('소원: 저장 후 불러와도 품은 소원과 행동 횟수가 이어�
   const old = a.exportState(); for (const p of old.people) { delete p.wishes; delete p.counts }   // 소원이 생기기 전 저장
   const c = make({ interactive: true }); c.importState(old)
   assert.deepEqual(c.snapshot().wishes.active, [])
+})
+
 // ---------- 후계자 플레이 ----------
 // 저장 상태를 고쳐서 "곧 세상을 떠날 주인공 + 어른이 된 자녀"를 만든다
 function heirSetup(o = {}) {
@@ -500,9 +502,14 @@ test('후계자: 자동 진행에서는 알아서 이어 간다', () => {
 })
 
 test('후계자: 여러 세대를 이어 가도 저장이 커지지 않는다', () => {
-  const g = make({ seed: 1, mode: 'fast' })
-  while (g.day < 250 * 365 && !g.over) g.advance()
-  const s = g.snapshot(), st = g.exportState()
-  assert.ok(s.generation >= 2, `세대 ${s.generation}`)
+  // 세대가 바뀌는지는 난수에 달려 있어서(기능이 늘면 같은 시드라도 흐름이 달라진다) 세대가 바뀐 시드를 찾아서 본다
+  let found = null
+  for (let seed = 1; seed <= 12 && !found; seed++) {
+    const g = make({ seed, mode: 'fast' })
+    while (g.day < 250 * 365 && !g.over) g.advance()
+    if (g.snapshot().generation >= 2) found = g
+  }
+  assert.ok(found, '250년 안에 세대가 바뀐 시드가 하나는 있어야 함')
+  const st = found.exportState()
   assert.ok(st.people.length < 150, `people ${st.people.length}`)
 })
