@@ -10,14 +10,15 @@
         <PersonAvatar :avatar="snap.player.avatar" :size="64" bg="var(--surface-2)" />
         <div class="me__body">
           <p class="me__name">{{ snap.player.name }}</p>
-          <p class="me__meta">{{ snap.player.age }}세<template v-if="snap.player.immortal">, 영생</template></p>
+          <p class="me__meta">{{ snap.player.age }}세<template v-if="snap.player.immortal">, 영생</template><template v-if="snap.generation > 1">, {{ snap.generation }}대째</template></p>
+          <p v-if="snap.generation > 1" class="me__lineage">{{ snap.lineage.join(' → ') }}</p>
           <button class="link" type="button" @click="open(snap.player.id)">성격과 기록</button>
         </div>
       </section>
       <p v-if="snap.pregnant" class="note">새로운 소식을 기다리고 있어요.</p>
       <p v-if="snap.player.quest" class="note">영생의 길 {{ snap.player.quest.stage }}/{{ snap.player.quest.total }}단계를 걷는 중</p>
       <div v-for="a in snap.selfActions" :key="a.id" class="quest-card" :class="{ 'is-locked': !a.ok }">
-        <p class="quest-card__h">📜 {{ a.label }}</p>
+        <p class="quest-card__h">{{ a.id === 'retire' ? '🌫️' : '📜' }} {{ a.label }}</p>
         <p v-if="a.desc" class="quest-card__desc">{{ a.desc }}</p>
         <p v-if="a.reason" class="quest-card__lock" role="note">{{ a.reason }}</p>
         <button v-else class="btn btn--accent quest-card__go" type="button" :disabled="!!snap.pending" @click="doAct(a.id, snap.player.id)">떠나기</button>
@@ -65,7 +66,7 @@
 
       <div v-if="snap.over" class="ask ask--end">
         <p class="ask__title">이야기가 조용히 마무리되었어요</p>
-        <p class="ask__text">{{ snap.player.name }}의 시간은 여기까지예요. 남은 가족과 기록은 가계도에서 볼 수 있어요.</p>
+        <p class="ask__text">{{ snap.player.name }}의 시간은 여기까지예요. 뒤를 이을 어른이 된 자녀가 없거나, 여기서 마치기로 했어요. 남은 가족과 기록은 가계도에서 볼 수 있어요.</p>
         <button class="btn btn--accent" type="button" @click="restart">새 이야기 시작하기</button>
       </div>
 
@@ -77,19 +78,41 @@
         </div>
       </div>
 
-      <label class="toggle"><input v-model="showMinor" type="checkbox"><span>사소한 일상도 보기</span></label>
+      <p v-if="lastFeedback" class="result-note" role="status">
+        <span class="result-note__h">방금 고른 결과</span>
+        <span v-for="(f, i) in lastFeedback" :key="i" class="chip" :class="'is-' + f.tone">{{ f.text }}</span>
+      </p>
 
       <div class="diary">
-        <section v-for="g in feedGroups" :key="g.when" class="diary__month">
-          <h2 class="diary__when">{{ g.when }}</h2>
-          <ol class="diary__list">
-            <li v-for="e in g.items" :key="e.id" class="line" :class="['is-' + e.tone, { 'is-moment': e.kind === 'moment', 'is-town': e.kind === 'town' }]">
-              {{ e.choiceText ? e.text + ' ' + e.choiceText : e.text }}
-            </li>
-          </ol>
+        <section v-for="m in shownMonths" :key="m.when" class="diary__month">
+          <h2 class="diary__when">{{ m.when }}</h2>
+          <div class="diary__body">
+            <article v-for="e in m.scenes" :key="e.id" class="scene" :class="'is-' + e.tone">
+              <p class="scene__label">이달의 장면<template v-if="e.partnerName"> · {{ e.partnerName }}</template></p>
+              <p v-if="e.from" class="from">{{ fromText(e.from) }}</p>
+              <p class="scene__text">{{ e.text }}</p>
+              <p v-if="e.choiceText" class="scene__choice">{{ e.choiceText }}</p>
+              <p v-if="e.feedback && e.feedback.length" class="chips"><span v-for="(f, i) in e.feedback" :key="i" class="chip" :class="'is-' + f.tone">{{ f.text }}</span></p>
+            </article>
+            <ol class="diary__list">
+              <li v-for="e in m.lines" :key="e.id" class="line" :class="['is-' + e.tone, { 'is-moment': e.kind === 'moment', 'is-echo': e.kind === 'echo' }]">
+                <span v-if="e.from" class="from">{{ fromText(e.from) }}</span>
+                {{ e.choiceText ? e.text + ' ' + e.choiceText : e.text }}
+                <span v-if="e.feedback && e.feedback.length" class="chips"><span v-for="(f, i) in e.feedback" :key="i" class="chip" :class="'is-' + f.tone">{{ f.text }}</span></span>
+              </li>
+              <li v-if="m.minor" class="line line--minor">
+                <details>
+                  <summary>{{ m.minor.text }}</summary>
+                  <ol class="minor-list">
+                    <li v-for="e in m.minor.items" :key="e.id" :class="'is-' + e.tone">{{ e.choiceText ? e.text + ' ' + e.choiceText : e.text }}</li>
+                  </ol>
+                </details>
+              </li>
+            </ol>
+          </div>
         </section>
-        <button v-if="visibleFeed.length > shownFeed.length" class="btn btn--quiet" type="button" @click="feedLimit += 60">이전 기록 더 보기</button>
-        <p v-if="!visibleFeed.length" class="empty">아직 적힌 일이 없어요. 시간을 흘려 보세요.</p>
+        <button v-if="months.length > shownMonths.length" class="btn btn--quiet" type="button" @click="monthLimit += 12">이전 기록 더 보기</button>
+        <p v-if="!months.length" class="empty">아직 적힌 일이 없어요. 시간을 흘려 보세요.</p>
       </div>
     </main>
 
@@ -122,6 +145,7 @@ import ties from '../data/ties.json'
 import { migrateLegacy, listSlots, loadSlot, saveSlot, deleteSlot, downloadState, readStateFile } from './saves.js'
 import ParentingPanel from './components/ParentingPanel.vue'
 import { createGame } from './engine/engine.js'
+import { digestMonths } from './engine/diary.js'
 import StartScreen from './components/StartScreen.vue'
 import PersonAvatar from './components/PersonAvatar.vue'
 import RelationItem from './components/RelationItem.vue'
@@ -134,6 +158,7 @@ import JobSheet from './components/JobSheet.vue'
 // 사람 목록 묶음: 단계별로 나누고, 사람이 많은 묶음(지인, 새로 만난 사람)은 처음에 접어 둔다
 const GROUPS = [
   { key: 'close', label: '연인과 배우자', stages: ['spouse', 'lover'], open: true },
+  { key: 'kin', label: '가족', kin: true, open: true },
   { key: 'neighbor', label: '이웃', neighbor: true, open: true },
   { key: 'friend', label: '친구', stages: ['friend'], open: true },
   { key: 'acq', label: '지인', stages: ['acquaintance'], open: false },
@@ -147,24 +172,15 @@ export default {
   components: { StartScreen, PersonAvatar, RelationItem, TreeNode, PersonSheet, ParentingPanel, EconomyPanel, ShopSheet, JobSheet },
   data() {
     migrateLegacy()
-    return { phase: 'start', game: null, snap: null, feed: [], playing: false, timer: null, showMinor: false, feedLimit: 60, sheetId: null, slot: 1, slots: listSlots(), message: '', actResult: null, pane: null }
+    return { phase: 'start', game: null, snap: null, feed: [], playing: false, timer: null, monthLimit: 12, lastFeedback: null, feedbackTimer: null, sheetId: null, slot: 1, slots: listSlots(), message: '', actResult: null, pane: null }
   },
   computed: {
-    visibleFeed() { return this.showMinor ? this.feed : this.feed.filter((e) => !e.minor) },
-    shownFeed() { return this.visibleFeed.slice(0, this.feedLimit) },
-    // 같은 달에 적힌 글을 한 묶음으로
-    feedGroups() {
-      const out = []
-      for (const e of this.shownFeed) {
-        const last = out[out.length - 1]
-        if (last && last.when === e.when) last.items.push(e)
-        else out.push({ when: e.when, items: [e] })
-      }
-      return out
-    },
+    // 같은 달에 적힌 글을 한 묶음으로: 이달의 장면 1~2개, 보통 줄, 사소한 일 한 줄 요약
+    months() { return digestMonths(this.feed) },
+    shownMonths() { return this.months.slice(0, this.monthLimit) },
     // 이웃은 연인·배우자가 아니면 "이웃" 묶음에, 나머지는 단계별 묶음에
     relGroups() {
-      const inGroup = (g, r) => (g.neighbor ? r.fixed && !['spouse', 'lover'].includes(r.stage) : g.stages.includes(r.stage) && (!r.fixed || g.key === 'close'))
+      const inGroup = (g, r) => (g.kin ? !!r.kin : r.kin ? false : g.neighbor ? r.fixed && !['spouse', 'lover'].includes(r.stage) : g.stages.includes(r.stage) && (!r.fixed || g.key === 'close'))
       return GROUPS.map((g) => ({ ...g, items: this.snap.relations.filter((r) => inGroup(g, r)) })).filter((g) => g.items.length)
     },
     sheetRel() { return this.sheetId == null ? null : this.snap.relations.find((r) => r.id === this.sheetId) ?? null },
@@ -181,7 +197,7 @@ export default {
     },
     sheetLog() { return this.sheetId == null || !this.game ? [] : this.game.personLog(this.sheetId) },
   },
-  beforeUnmount() { this.stop() },
+  beforeUnmount() { this.stop(); clearTimeout(this.feedbackTimer) },
   methods: {
     downloadState,
     make(opts) { return markRaw(createGame({ events, milestones, npcs, actions, economy, ties, interactive: true, ...opts })) },
@@ -230,7 +246,22 @@ export default {
       this.timer = setInterval(() => this.step(), this.snap.mode === 'fast' ? 450 : 800)
     },
     stop() { this.playing = false; clearInterval(this.timer); this.timer = null },
-    choose(id) { this.game.choose(id); this.refresh(); this.persist() },
+    choose(id) {
+      const r = this.game.choose(id)
+      this.showFeedback(r?.feedback)
+      this.refresh(); this.persist()
+    },
+    // 고른 직후 몇 초 동안 결과를 보여 준다 (일기에도 같은 표시가 남는다)
+    showFeedback(list) {
+      clearTimeout(this.feedbackTimer)
+      this.lastFeedback = list?.length ? list : null
+      if (this.lastFeedback) this.feedbackTimer = setTimeout(() => { this.lastFeedback = null }, 6000)
+    },
+    fromText(f) {
+      const t = (f.text ?? '').trim()
+      const short = t.length > 28 ? t.slice(0, 27) + '…' : t
+      return short ? `${f.when}에 고른 일: "${short}"` : `${f.when}의 일이 이어졌다`
+    },
     setMode(m) { this.game.setMode(m); this.refresh(); if (this.playing) { this.stop(); this.togglePlay() } },
     focus(id) { this.game.setFocus(id); this.refresh() },
     open(id) { this.sheetId = id; this.actResult = null },

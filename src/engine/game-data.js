@@ -21,10 +21,10 @@ const FLAG_RE = /^flag:[A-Za-z0-9_]+$/   // "flag:promised": true  → 관계에
 const NAME_RE = /^[A-Za-z0-9_]+$/
 const RULES = ['similar', 'higher', 'min']
 const MILESTONE_EFFECTS = ['marry']
-export const HOOKS = ['contact', 'marry', 'birth', 'independent', 'estranged', 'reconciled', 'meet', 'parted', 'adopt', 'confessed', 'proposed', 'twins', 'work', 'life', 'broke']
+export const HOOKS = ['contact', 'marry', 'birth', 'independent', 'estranged', 'reconciled', 'meet', 'parted', 'adopt', 'confessed', 'proposed', 'twins', 'work', 'life', 'broke', 'heir']
 // stage: 관계 단계를 바꾼다 (lover/spouse/friend/estranged). contact: 그 사람과 일상 이벤트를 N번 더 겪는다. resent: 상대의 앙금 ±
 // money: 주인공의 돈 ±, perf: 직장 평판 ± (승진에 쓰임)
-const EFFECT_KEYS = ['short', 'bond', 'setFlag', 'clearFlag', 'next', 'afterDays', 'stage', 'contact', 'resent', 'money', 'perf', 'unlock']
+const EFFECT_KEYS = ['short', 'bond', 'setFlag', 'clearFlag', 'next', 'afterDays', 'stage', 'contact', 'resent', 'money', 'perf', 'unlock', 'later']
 const UNLOCKS = ['quest']   // unlock 효과로 열 수 있는 것: quest = 영생의 길 찾아 나서기
 const STAGE_EFFECT = ['friend', 'lover', 'spouse', 'estranged']
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
@@ -56,6 +56,17 @@ const isNum = (v) => typeof v === 'number' && Number.isFinite(v)
 const isProb = (v) => isNum(v) && v > 0 && v <= 1
 
 // plainOnly: 이름 붙인 조건 정의 안에서는 다른 이름/배열을 쓸 수 없다 (순환 방지)
+// later: { afterDays, text, short?, bond?, money? } 몇 주~몇 달 뒤 그 사람과의 작은 장면으로 돌아오는 결과
+const LATER_KEYS = ['afterDays', 'text', 'short', 'bond', 'money']
+function checkLater(v, w, errs) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return errs.push(`${w}: 객체여야 합니다 { afterDays, text, short?, bond?, money? }`)
+  for (const k of Object.keys(v)) if (!LATER_KEYS.includes(k)) errs.push(`${w}: 알 수 없는 키 "${k}" (사용 가능: ${LATER_KEYS.join(', ')})`)
+  if (!(isNum(v.afterDays) && v.afterDays >= 1)) errs.push(`${w}.afterDays: 1 이상의 숫자여야 합니다`)
+  const okText = (t) => typeof t === 'string' && t.trim().length > 0
+  if (!(okText(v.text) || (Array.isArray(v.text) && v.text.length && v.text.every(okText)))) errs.push(`${w}.text: 글(문자열) 또는 글 목록이어야 합니다`)
+  for (const k of ['short', 'bond', 'money']) if (k in v && !isNum(v[k])) errs.push(`${w}.${k}: 숫자여야 합니다`)
+}
+
 function checkWhen(when, where, errs, named = {}, plainOnly = false) {
   if (when === undefined) return
   if (typeof when === 'string') {
@@ -103,6 +114,7 @@ function checkEffects(effects, where, errs, acc) {
       else if (k === 'contact') { if (!(Number.isInteger(v) && v >= 1 && v <= 5)) errs.push(`${w}.contact: 1~5 정수여야 합니다`) }
       else if (k === 'unlock') { if (!UNLOCKS.includes(v)) errs.push(`${w}.unlock: ${UNLOCKS.join(', ')} 중 하나여야 합니다`) }
       else if (k === 'stage') { if (!STAGE_EFFECT.includes(v)) errs.push(`${w}.stage: ${STAGE_EFFECT.join(', ')} 중 하나여야 합니다`) }
+      else if (k === 'later') checkLater(v, `${w}.later`, errs)
       else if (k === 'afterDays') {
         if (!(isNum(v) && v >= 0)) errs.push(`${w}.afterDays: 0 이상의 숫자여야 합니다`)
         if (!('next' in ef)) errs.push(`${w}.afterDays: next와 같은 효과 안에서 써야 합니다`)
@@ -291,7 +303,7 @@ function checkChance(c, where, errs) {
   }
   for (const k of ['min', 'max']) if (c[k] !== undefined && !(isNum(c[k]) && c[k] >= 0 && c[k] <= 1)) errs.push(`${where}.${k}: 0~1 숫자`)
 }
-const SPECIAL_ACTIONS = ['questStart', 'convertStart']
+const SPECIAL_ACTIONS = ['questStart', 'convertStart', 'retire']
 const isTextish = (t) => typeof t === 'string' || (Array.isArray(t) && t.length > 0 && t.every((x) => typeof x === 'string'))
 export function validateActions(data, { axes, stages }) {
   const errs = []
