@@ -1,4 +1,4 @@
-import { matches, pickText, validateEvents, validateMilestones, validateNpcs, validateActions, validateEconomy } from './game-data.js'
+import { matches, pickText, validateEvents, validateMilestones, validateNpcs, validateActions, validateEconomy, validateTies } from './game-data.js'
 
 // engine.js — 생애 시뮬레이션 엔진 (관계 · 유전 · 가계도)
 // Node(CLI)와 브라우저(Vue/Phaser)에서 모두 쓰도록 파일 읽기, DOM, console에 의존하지 않는다.
@@ -222,6 +222,7 @@ const NPC_BY_ID = new Map((NPCS ?? []).map((n) => [n.id, n]))
 for (const e of EVENTS) if (e.npc && NPCS && !NPC_BY_ID.has(e.npc)) throw new Error(`events.json: ${e.id}의 npc "${e.npc}"는 npcs.json에 없는 인물입니다`)
 const ACT = opts.actions ? validateActions(opts.actions, { axes: AXES, stages: STAGES }) : { perTurn: { fast: 0, slow: 0 }, person: [], self: [], parenting: [] }
 const ECO = opts.economy ? validateEconomy(opts.economy, { axes: AXES }) : null   // 없으면 돈과 직업 없이 돌아간다
+const TD = opts.ties ? validateTies(opts.ties) : null   // 없으면 마을 인물끼리의 관계 없이 돌아간다
 const ITEM_BY_ID = new Map((ECO?.shop ?? []).map((it) => [it.id, it]))
 const JOB_BY_ID = new Map((ECO?.jobs ?? []).map((j) => [j.id, j]))
 if (ECO && NPCS) {
@@ -309,8 +310,8 @@ function relCtx(r) {
   const pr = r ?? partnerRel()
   common.sameSex = !!pr && other(pr).gender === player.gender
   return r
-    ? { ...common, stage: r.stage, short: r.short, bond: r.bond, peak: r.peak, mood: r.short, romance: r.romance, flags: r.flags, resent: r.resent?.[other(r).id] ?? 0, npc: other(r).npcId ?? null }
-    : { ...common, stage: null, short: 0, bond: 0, peak: 0, mood: 0, romance: false, flags: {}, npc: null }
+    ? { ...common, taken: !!(TIES && npcPartnerTie(other(r).id)), stage: r.stage, short: r.short, bond: r.bond, peak: r.peak, mood: r.short, romance: r.romance, flags: r.flags, resent: r.resent?.[other(r).id] ?? 0, npc: other(r).npcId ?? null }
+    : { ...common, taken: false, stage: null, short: 0, bond: 0, peak: 0, mood: 0, romance: false, flags: {}, npc: null }
 }
 function pickWeighted(list, weightOf) {
   const ws = list.map(weightOf)
@@ -478,6 +479,7 @@ function changeStage(r, to) {
   if (to === 'lover' || to === 'spouse') {
     const pr = partnerRel()
     if (pr && pr !== r) return   // 이미 다른 연인/배우자가 있다
+    if (TIES) stealFrom(B)        // 마을에서 다른 사람과 사귀던 사람이면 그 사람과는 헤어진다
   }
   if (to === 'friend' && r.stage === 'estranged') return reconcile(r, B)
   if (to === 'estranged') return estrange(r, B)
@@ -529,7 +531,7 @@ function updateRel(r) {
   r.peak = Math.max(r.peak, r.bond)
 
   // 단계 진행: data/milestones.json의 relationStages.transitions
-  const ctx = { bond: r.bond, short: r.short, peak: r.peak, mood, romance: r.romance, noPartner: !partnerRel(), flags: r.flags }
+  const ctx = { bond: r.bond, short: r.short, peak: r.peak, mood, romance: r.romance, noPartner: !partnerRel(), flags: r.flags, taken: !!(TIES && npcPartnerTie(B.id)) }
   const tr = MS.relationStages.transitions.find((t) => t.from === r.stage && matches(t.when, ctx))
   if (tr && (tr.chancePer30d === undefined || chance(perTurn(tr.chancePer30d)))) {
     if (tr.hook) {
@@ -1188,7 +1190,7 @@ function arrivalStep() {
   fireHook('meet', r)
 }
 
-function meetSomeone() {
+function meetSomeone(o = {}) {
   const used = new Set([...people.values()].filter((p) => p.status !== 'deceased').map((p) => p.name))
   const free = SOCIAL.names.filter((n) => !used.has(n))
   const name = free.length ? pick(free) : pick(SOCIAL.names)
@@ -1201,10 +1203,18 @@ function meetSomeone() {
   r.bond = randInt(2, 6)
   r.short = randInt(2, 6)
   stats.met++
-  say(`🌱 ${B.name}을(를) 처음 만났다 (${age}세)`)
-  note(player, 'met', `${B.name}와(과) 처음 만남`)
-  note(B, 'met', `${player.name}와(과) 처음 만남 (${age}세)`)
+  if (o.via) {
+    const text = renderTie(oneOf(TIES.news.introduced), o.via, B)
+    say(`🌱 ${text} (${age}세)`, text, { kind: 'meet', personIds: [o.via.id, B.id] })
+    note(player, 'met', `${B.name}와(과) 처음 만남 (${o.via.name}의 소개)`)
+    note(B, 'met', `${o.via.name}의 소개로 ${player.name}와(과) 처음 만남 (${age}세)`)
+  } else {
+    say(`🌱 ${B.name}을(를) 처음 만났다 (${age}세)`)
+    note(player, 'met', `${B.name}와(과) 처음 만남`)
+    note(B, 'met', `${player.name}와(과) 처음 만남 (${age}세)`)
+  }
   fireHook('meet', r)
+  return B
 }
 
 function partWays(r) {
@@ -1238,6 +1248,229 @@ function socialStep() {
   if (chance(perTurn(clamp(SOCIAL.meetPer30d * social * lonely * room, 0, 1)))) meetSomeone()
 }
 
+// ===================== 마을 인물끼리의 관계 (data/ties.json) =====================
+// 주인공이 끼지 않은 사이: 서로 알게 되고, 친구가 되고, 다투고, 사귀고, 결혼하고, 헤어진다.
+// 주인공은 일기로 소식을 듣고, 가끔 장면(scenes)에 끼어든다. ties.json이 없으면 이 기능은 꺼진다.
+const TIES = TD
+const TC = TIES?.config ?? {}
+let ties = []   // { a, b, aff(-100~100), stage: known|friend|rival|dating|married, since, compat, romance }
+const TIE_KO = { known: '아는 사이', friend: '친구', rival: '앙숙', dating: '연애 중', married: '부부' }
+const tieKey = (x, y) => (x < y ? `${x}:${y}` : `${y}:${x}`)
+const tieOf = (x, y) => ties.find((t) => tieKey(t.a, t.b) === tieKey(x, y)) ?? null
+const tieOther = (t, id) => people.get(t.a === id ? t.b : t.a)
+const relWith = (id) => rels.find((r) => other(r).id === id && ACTIVE_STAGES.has(r.stage)) ?? null
+// 마을 사람: 주인공과 이어진(멀어지거나 떠나지 않은) 성인 NPC
+const townsfolk = () => rels.filter((r) => ACTIVE_STAGES.has(r.stage) && other(r).status === 'npc' && ageOf(other(r)) >= CFG.ADULT_AGE).map(other)
+// 그 사람이 마을 안에서 연애 중이거나 결혼했나 (주인공의 연인·배우자는 따로 본다)
+const npcPartnerTie = (id) => ties.find((t) => (t.a === id || t.b === id) && (t.stage === 'dating' || t.stage === 'married')) ?? null
+const isPlayersPartner = (id) => { const pr = partnerRel(); return !!pr && other(pr).id === id }
+const single = (p) => !npcPartnerTie(p.id) && !isPlayersPartner(p.id)
+// 일기에는 내가 가깝게 지내는 사람(친구 이상)의 소식이나 마을의 큰 소식(연애, 결혼, 이별)만 남긴다. 나머지는 인물 기록에만
+// 친구가 되거나 화해한 소식은 두 사람 모두와 가까울 때만, 다툼은 한 사람과만 가까워도 일기에 남는다
+const BIG_NEWS = new Set(['dating', 'married', 'breakup', 'divorce', 'widowed', 'stolen'])
+const BOTH_NEWS = new Set(['friend', 'makeUp'])
+function townNews(kind, A, B, extra = {}) {
+  const text = renderTie(oneOf(TIES.news[kind]), A, B)
+  const heard = BIG_NEWS.has(kind) || (BOTH_NEWS.has(kind) ? knowsWell(A) && knowsWell(B) : knowsWell(A) || knowsWell(B))
+  if (!heard) return text
+  emit({ kind: 'town', line: `[${fmt()}] 🏘️ ${text}`, text, tone: ['fight', 'rival', 'breakup', 'divorce', 'widowed', 'stolen'].includes(kind) ? 'bad' : 'calm', notable: true, minor: kind === 'friend', townKind: kind, personIds: [A.id, B.id], ...extra })   // 친구가 된 소식은 '사소한 일상'으로
+  return text
+}
+const renderTie = (text, A, B) => fixJosa((text ?? '').replace(/\{a\}/g, A?.name ?? '').replace(/\{b\}/g, B?.name ?? '').replace(/\{me\}/g, player.name))
+function makeTie(A, B, o = {}) {
+  const ageGap = Math.abs(ageOf(A) - ageOf(B))
+  const t = { a: A.id, b: B.id, aff: o.aff ?? randInt(0, 10), stage: 'known', since: day, compat: overallCompat(A, B), romance: ageGap <= (TC.maxAgeGap ?? 12) && chance(TC.romanceChance ?? 0.6) }
+  ties.push(t)
+  note(A, 'tie', `${B.name}와(과) 알게 됨`)
+  note(B, 'tie', `${A.name}와(과) 알게 됨`)
+  return t
+}
+function setTie(t, stage, kind) {
+  const A = people.get(t.a), B = people.get(t.b)
+  t.stage = stage
+  t.since = day
+  if (kind) townNews(kind, A, B)
+  const label = { friend: '친구가 됨', rival: '사이가 틀어짐', known: kind === 'makeUp' ? '화해함' : '헤어짐', dating: '사귀기 시작함', married: '결혼함' }[stage] ?? TIE_KO[stage]
+  note(A, 'tie', `${B.name}와(과) ${label}`)
+  note(B, 'tie', `${A.name}와(과) ${label}`)
+  if (stage === 'married') { A.married = true; B.married = true }
+}
+// 장면: 직접 플레이하면 선택 카드로 묻고, 자동 시뮬레이션은 주인공 성격대로 고른다
+let tieSceneAt = -1e9
+function tieScene(scene, A, B) {
+  if (!TIES.scenes[scene] || day - tieSceneAt < (TC.sceneCooldownDays ?? 120) || pendingQueue.some((q) => q.key === 'tie')) return false
+  tieSceneAt = day
+  const choices = TIES.scenes[scene].choices
+  decide({ key: 'tie', targetId: A.id, data: { scene, a: A.id, b: B.id } }, () => pickWeighted(choices, botWeight).id)
+  return true
+}
+function resolveTieScene(q, choiceId) {
+  const sc = TIES.scenes[q.data.scene]
+  const A = people.get(q.data.a), B = people.get(q.data.b)
+  const c = sc?.choices.find((x) => x.id === choiceId)
+  if (!c || !A || !B) return
+  const fx = c.effects ?? {}
+  const relFx = (p, e) => { const r = p && relWith(p.id); if (r && e) applyEffects([{ short: e.short ?? 0 }, { bond: e.bond ?? 0 }], r) }
+  relFx(A, fx.a); relFx(B, fx.b)
+  const pr = partnerRel(); if (pr && fx.partner) applyEffects([{ short: fx.partner.short ?? 0 }, { bond: fx.partner.bond ?? 0 }], pr)
+  const t = tieOf(A.id, B.id)
+  if (t) {
+    if (fx.tie) t.aff = clamp(t.aff + fx.tie, -100, 100)
+    if (fx.tieStage && t.stage !== fx.tieStage && t.stage !== 'married' && t.stage !== 'dating') setTie(t, fx.tieStage, null)   // 결과 글이 대신 말해 준다
+  }
+  const body = renderTie(sc.text, A, B)
+  const result = renderTie(c.result, A, B)
+  emit({ kind: 'moment', line: `[${fmt()}] 🏘️ ${q.data.scene} → ${c.id}: ${result}`, text: body, choiceId: c.id, choiceText: result, tone: 'calm', notable: true, personIds: [A.id, B.id] })
+}
+const knowsWell = (p) => { const r = relWith(p.id); return !!r && STAGE_IDX[r.stage] >= STAGE_IDX.friend }
+
+function tieStep() {
+  if (!TIES) return
+  const k = DT / 30
+  const town = townsfolk()
+  const inTown = new Set(town.map((p) => p.id))
+  // 떠나거나 세상을 떠난 사람과의 사이는 정리한다 (연인·부부였다면 남은 사람에게 기록)
+  ties = ties.filter((t) => {
+    if (inTown.has(t.a) && inTown.has(t.b)) return true
+    const [A, B] = [people.get(t.a), people.get(t.b)]
+    if (t.stage === 'married' || t.stage === 'dating') {
+      const alive = [A, B].find((p) => p && inTown.has(p.id)), gone = alive === A ? B : A
+      if (alive && gone?.status === 'deceased') { alive.married = false; note(alive, 'bereaved', `${gone.name} 사별`); townNews('widowed', alive, gone) }
+      else if (alive) alive.married = false
+    }
+    return false
+  })
+  // 새로 알게 되는 사이
+  if (town.length >= 2 && chance(perTurn(TC.meetPer30d ?? 0.5))) {
+    const cap = TC.maxTiesPerPerson ?? 6
+    const count = (p) => ties.filter((t) => t.a === p.id || t.b === p.id).length
+    const free = town.filter((p) => count(p) < cap)
+    const A = free.length ? pick(free) : null
+    const cands = A ? free.filter((p) => p !== A && !tieOf(A.id, p.id)) : []
+    if (cands.length) makeTie(A, pick(cands))
+  }
+  for (const t of [...ties]) {
+    const A = people.get(t.a), B = people.get(t.b)
+    if (!ties.includes(t)) continue
+    // 궁합에 따라 서서히 가까워지거나 멀어진다
+    t.aff = clamp(t.aff + ((t.compat - 0.55) * 8 + (rand() - 0.5) * 4) * k, -100, 100)
+    if (t.stage === 'known' && t.aff >= (TC.friendAt ?? 30)) setTie(t, 'friend', 'friend')
+    else if (t.stage === 'rival' && t.aff >= (TC.makeUpAbove ?? 5) && chance(perTurn(TC.makeUpPer30d ?? 0.08))) setTie(t, 'known', 'makeUp')
+    else if (t.stage === 'friend' && t.romance && t.aff >= (TC.dateAt ?? 50) && single(A) && single(B) && chance(perTurn((TC.datePer30d ?? 0.08) * (t.spark ? 2 : 1)))) {
+      setTie(t, 'dating', 'dating')
+      heartbreak(A, B) || heartbreak(B, A)
+    } else if (t.stage === 'dating' && t.aff >= (TC.marryAt ?? 70) && day - t.since >= (TC.marryAfterDays ?? 365) && chance(perTurn(TC.marryPer30d ?? 0.06))) {
+      setTie(t, 'married', 'married')
+      if (knowsWell(A) || knowsWell(B)) tieScene('wedding', A, B)
+    } else if (t.stage === 'dating' && t.aff < (TC.breakupBelow ?? 22)) {
+      setTie(t, chance(0.3) ? 'rival' : 'known', 'breakup'); A.married = B.married = false
+    } else if (t.stage === 'married' && t.aff < (TC.divorceBelow ?? 5)) {
+      setTie(t, 'known', 'divorce'); A.married = B.married = false
+    }
+  }
+  fightStep()
+  jealousyStep(town)
+  introducedStep(town)
+}
+// 다툼은 마을 전체에서 가끔 한 번: 궁합이 나쁜 사이일수록 잘 걸린다
+function fightStep() {
+  const pool = ties.filter((t) => t.stage === 'known' || t.stage === 'friend' || t.stage === 'dating' || t.stage === 'married')
+  if (!pool.length || !chance(perTurn(TC.fightPer30d ?? 0.15))) return
+  const t = pickWeighted(pool, (x) => 0.3 + (1 - x.compat) * 2 + (x.aff < 0 ? 1 : 0))
+  const A = people.get(t.a), B = people.get(t.b)
+  t.aff = clamp(t.aff - randInt(10, 25), -100, 100)
+  if (t.aff < (TC.rivalBelow ?? -15) && (t.stage === 'known' || t.stage === 'friend')) setTie(t, 'rival', 'rival')
+  else townNews('fight', A, B)
+  if (knowsWell(A) && knowsWell(B)) tieScene('fight', A, B)
+}
+// 내가 마음에 두던 사람이 다른 사람과 사귀기 시작했다 (주인공에게 연인이 없고, 친구 이상으로 가깝고, 유대가 높을 때)
+function heartbreak(A, B) {
+  const r = relWith(A.id)
+  if (!r || !r.romance || r.stage !== 'friend' || r.bond < 35 || partnerRel()) return false
+  return tieScene('heartbreak', A, B)
+}
+function jealousyStep(town) {
+  const pr = partnerRel()
+  if (!pr) return
+  const P = other(pr)
+  // 내 연인·배우자가 다른 사람과 부쩍 가까워졌다
+  const close = ties.filter((t) => (t.a === P.id || t.b === P.id) && t.stage === 'friend' && t.romance && t.aff >= 55)
+  if (close.length && chance(perTurn(TC.jealousPartnerPer30d ?? 0.025))) tieScene('jealousPartner', P, tieOther(pick(close), P.id))
+  // 나를 마음에 두던 사람이 내 연인·배우자를 질투한다
+  const admirers = rels.filter((r) => r !== pr && r.stage === 'friend' && r.romance && r.bond >= 45 && other(r).status === 'npc' && single(other(r)) && other(r).gender !== player.gender)
+  if (admirers.length && chance(perTurn(TC.jealousAdmirerPer30d ?? 0.04))) {
+    const X = other(pick(admirers))
+    if (!inTownList(town, X)) return
+    const t = tieOf(X.id, P.id) ?? makeTie(X, P)
+    t.aff = clamp(t.aff - 15, -100, 100)
+    if (t.aff < (TC.rivalBelow ?? -15) && t.stage !== 'rival') setTie(t, 'rival', 'rival')
+    tieScene('jealousAdmirer', X, P)
+  }
+}
+const inTownList = (town, p) => town.includes(p) || isPlayersPartner(p.id)
+// 친구가 자기 친구를 소개해 준다: 새 사람이 친구의 친구로 들어온다
+function introducedStep(town) {
+  const friends = town.filter((p) => { const r = relWith(p.id); return r && STAGE_IDX[r.stage] >= STAGE_IDX.friend && r.stage !== 'estranged' })
+  const n = activeRels().filter((r) => !r.fixed).length
+  if (!friends.length || n >= SOCIAL.maxActive || !SOCIAL.names?.length || !chance(perTurn(TC.introducedPer30d ?? 0.03))) return
+  const X = pick(friends)
+  const B = meetSomeone({ via: X })
+  const t = makeTie(X, B, { aff: randInt(32, 45) })
+  t.stage = 'friend'
+  const r = relWith(B.id)
+  if (r) { r.bond = Math.max(r.bond, randInt(6, 10)); r.short += 4 }
+}
+// 플레이어 행동: 두 사람을 소개해 준다 (둘 다 나와 친구 이상, 아직 서로 잘 모르는 사이)
+function introOptions(r) {
+  if (!TIES || !ACTIVE_STAGES.has(r.stage) || r.stage === 'estranged' || STAGE_IDX[r.stage] < STAGE_IDX.friend) return []
+  const A = other(r)
+  if (A.status !== 'npc' && !isPlayersPartner(A.id)) return []
+  const left = (r.cool?.introduce ?? -1e9) + (TIES.introduce?.cooldownDays ?? 90) - day
+  const reason = noTimeReason() ?? (left > 0 ? `${Math.max(1, Math.ceil(left / 30))}개월 뒤에 다시 소개할 수 있어요` : null)
+  return rels.filter((x) => x !== r && ACTIVE_STAGES.has(x.stage) && x.stage !== 'estranged' && STAGE_IDX[x.stage] >= STAGE_IDX.friend && other(x).status === 'npc')
+    .map(other).filter((B) => { const t = tieOf(A.id, B.id); return !t || (t.stage === 'known' && t.aff < (TC.friendAt ?? 30)) })
+    .map((B) => ({ id: B.id, name: B.name, ok: !reason, reason }))
+}
+function introduce(targetId, otherId) {
+  const r = rels.find((x) => other(x).id === targetId)
+  const opt = r && introOptions(r).find((o) => o.id === otherId)
+  if (!opt) throw new Error('지금은 소개해 줄 수 없는 사이예요')
+  if (!opt.ok) throw new Error(opt.reason)
+  actionPoints--
+  ;(r.cool ??= {}).introduce = day
+  const A = other(r), B = people.get(otherId)
+  const t = tieOf(A.id, B.id) ?? makeTie(A, B)
+  const good = chance(clamp(0.25 + t.compat * 0.8, 0.1, 0.95))
+  let kind = 'fail'
+  if (good) {
+    t.aff = clamp(t.aff + randInt(18, 30), -100, 100)
+    if (t.romance && single(A) && single(B) && A.gender !== B.gender && chance(0.4)) { t.spark = true; t.aff = clamp(t.aff + 15, -100, 100); kind = 'spark' } else kind = 'success'
+    if (t.aff >= (TC.friendAt ?? 30) && t.stage === 'known') { t.stage = 'friend'; t.since = day; note(A, 'tie', `${B.name}와(과) 친구가 됨 (${player.name}의 소개)`); note(B, 'tie', `${A.name}와(과) 친구가 됨 (${player.name}의 소개)`) }
+    for (const x of [r, relWith(B.id)]) if (x) applyEffects([{ short: 3 }], x)
+  } else t.aff = clamp(t.aff - 5, -100, 100)
+  const text = renderTie(oneOf(TIES.introduce[kind]), A, B)
+  emit({ kind: 'action', line: `[${fmt()}] 🙋 introduce ${A.name}+${B.name} (${kind}): ${text}`, text, tone: good ? 'good' : 'bad', notable: true, partnerId: A.id, partnerName: A.name })
+  return { success: good, text }
+}
+// 마을에서 연애 중인 사람을 주인공이 사로잡으면 원래 연인과는 헤어진다
+function stealFrom(B) {
+  const t = npcPartnerTie(B.id)
+  if (!t) return
+  const ex = tieOther(t, B.id)
+  B.married = ex.married = false
+  setTie(t, 'rival', null)
+  townNews('stolen', B, ex)
+  const rx = relWith(ex.id)
+  if (rx) applyEffects([{ short: -15 }, { bond: -5 }], rx)
+}
+function tiesView(p) {
+  if (!TIES) return []
+  return ties.filter((t) => t.a === p.id || t.b === p.id).map((t) => ({ t, o: tieOther(t, p.id) })).filter(({ o }) => o)
+    .sort((x, y) => ['married', 'dating', 'friend', 'rival', 'known'].indexOf(x.t.stage) - ['married', 'dating', 'friend', 'rival', 'known'].indexOf(y.t.stage))
+    .map(({ t, o }) => ({ id: o.id, name: o.name, stage: t.stage, stageKo: TIE_KO[t.stage] }))
+}
+const takenBy = (p) => { const t = TIES && npcPartnerTie(p.id); return t ? { name: tieOther(t, p.id).name, stage: t.stage, stageKo: TIE_KO[t.stage], label: fixJosa(`${tieOther(t, p.id).name}와(과) ${TIE_KO[t.stage]}`) } : null }
+
 // ===================== 한 턴 =====================
 function turn() {
   day += DT
@@ -1247,6 +1480,7 @@ function turn() {
   for (const r of [...rels]) updateRel(r)
   echoStep()
   socialStep()
+  tieStep()
   arrivalStep()
   questStep()
   pregnancyStep()
@@ -1272,6 +1506,7 @@ function compact() {
     if (keep.has(B.id) || B.gen !== 1 || B.fixed) continue
     rels.splice(i, 1)
     people.delete(B.id)
+    ties = ties.filter((t) => t.a !== B.id && t.b !== B.id)
   }
   if (lineage.length > 1) pruneOldBranches()
 }
@@ -1308,6 +1543,9 @@ function decisionChoices(q) {
     out.push({ id: 'release', text: tpl(d.release ?? '자기 길을 가도록 보내 준다', { child: target.name }) })
     return out
   }
+  if (q.key === 'tie') {
+    const sc = TIES?.scenes[q.data.scene]
+    return (sc?.choices ?? []).map((c) => ({ id: c.id, text: renderTie(c.text, people.get(q.data.a), people.get(q.data.b)) }))
   if (q.key === 'succession') {
     const d2 = DECISIONS.succession?.choices ?? {}
     const out = heirsOf(q).map((c) => ({ id: `heir_${c.id}`, text: tpl(d2.pick ?? '{child}의 삶으로 이어 간다', { child: c.name }) + ` (${ageOf(c)}세, ${heirRole(c)})` }))
@@ -1328,6 +1566,10 @@ function decisionInfo(q) {
     return { title: q.key === 'quest' ? `영생의 길 (${(st?.stage ?? 0) + 1}/${chain.steps.length}단계)` : `${target?.name}의 전환 의식`, text: tpl(stepText, { name: target?.name }) }
   }
   if (q.key === 'childImmortal') return { title: target.name, text: tpl(DECISIONS.childImmortal?.text ?? '{child}이(가) 어른이 되었다.', { child: target.name }) }
+  if (q.key === 'tie') {
+    const sc = TIES?.scenes[q.data.scene]
+    const A = people.get(q.data.a), B = people.get(q.data.b)
+    return { title: renderTie(sc?.title ?? '마을 소식', A, B), text: renderTie(sc?.text, A, B) }
   if (q.key === 'succession') {
     const d2 = DECISIONS.succession ?? {}
     const prev = people.get(q.targetId)
@@ -1345,6 +1587,7 @@ function resolveDecision(q, choiceId) {
     else independence(target)
     return
   }
+  if (q.key === 'tie') return resolveTieScene(q, choiceId)
   if (q.key === 'succession') return resolveSuccession(q, choiceId)
   if (q.key === 'familySplit') {
     const kids = q.data.childIds.map((id) => people.get(id)).filter((c) => c && c.status === 'resident')
@@ -1421,6 +1664,7 @@ function act(id, targetId, arg) {
   if (pendingQueue.length) throw new Error('먼저 기다리는 선택을 골라 주세요')
   if (actionPoints <= 0 && !(ECO && FREE_ACTS.has(id))) throw new Error('이번 턴에 쓸 수 있는 행동을 모두 썼습니다')
   if (ECO && ['work', 'apply', 'quit', 'buy', 'give'].includes(id)) return econAct(id, targetId, arg)
+  if (TIES && id === 'introduce') return introduce(targetId, arg)
   const pa = ACT.parenting.find((a) => a.id === id)
   if (pa) {
     const c = residentMinors().find((k) => k.id === targetId)
@@ -1708,7 +1952,7 @@ function personView(p) {
     quest: p.quest ? { stage: p.quest.stage, total: QUEST.steps.length } : null,
     conv: p.conv ? { stage: p.conv.stage, total: CONVERT.steps.length } : null,
     fixed: !!p.fixed, bio: NPC_BY_ID.get(p.npcId)?.bio ?? p.bio ?? '', care: p.care ?? 0, twin: p.twin ? (people.get(p.twin)?.name ?? null) : null, identical: !!p.identical,
-    ...profileOf(p),
+    ...profileOf(p), ties: tiesView(p), taken: takenBy(p),
   }
 }
 // 주요 인물(npcs.json)의 설정. 비밀은 전용 이벤트(flag:secret)로 알게 되거나 유대가 SECRET_BOND에 이르면 보인다
@@ -1730,7 +1974,7 @@ function relationsView() {
       id: B.id, name: B.name, stage: r.stage, stageKo: r.kin && r.stage !== 'estranged' && r.stage !== 'deceased' ? KIN_KO[r.kin] : STAGE_KO[r.stage], romance: r.romance, kin: r.kin ?? null,
       bond: Math.round(r.bond) + 0, short: Math.round(r.short) + 0, peak: Math.round(r.peak) + 0, mood: moodOf(r.short),
       resent: Math.round(r.resent?.[B.id] ?? 0), focus: focusId === B.id, person: personView(B), isNew: !r.fixed && day - (r.since ?? 0) < 120,
-      fixed: !!r.fixed, actions: personActions(r), gifts: giftsFor(r),
+      fixed: !!r.fixed, actions: personActions(r), gifts: giftsFor(r), intros: introOptions(r),
     }
   })
 }
@@ -1810,7 +2054,7 @@ function exportState() {
   return json({
     v: 2, seed: SEED, day, rngState, recentEv, actionPoints, parentFocusId, mode: curMode, tone, nextId, nameIdx, logSeq, ended, focusId, playerId: player.id, rootId, lineage,
     pregnancy: pregnancy ? { ...pregnancy, bearer: pregnancy.bearer.id, other: pregnancy.other.id } : null,
-    people: [...people.values()], rels, stats, evStats, logs: logs.map(({ line, ...e }) => e),   // line은 CLI 전용이라 저장하지 않는다
+    people: [...people.values()], rels, ties, tieSceneAt, stats, evStats, logs: logs.map(({ line, ...e }) => e),   // line은 CLI 전용이라 저장하지 않는다
     pending: pendingQueue.map((q) => (q.type === 'decision'
       ? { type: 'decision', key: q.key, targetId: q.targetId, data: q.data ?? null }
       : { type: 'event', evId: q.ev.id, rel: q.r ? rels.indexOf(q.r) : -1, childId: q.extra?.child?.id ?? null, twinId: q.extra?.twin?.id ?? null, delta: q.extra?.delta ?? 0 })),
@@ -1827,6 +2071,7 @@ function importState(s) {
   rootId = s.rootId ?? s.playerId; lineage.length = 0; lineage.push(...(s.lineage ?? [s.playerId])); heirPending = null
   ensureEcon(player)   // 경제가 생기기 전 저장도 불러올 수 있게
   rels.length = 0; rels.push(...s.rels.map((r) => ({ since: 0, ...r })))
+  ties = s.ties ?? []; tieSceneAt = s.tieSceneAt ?? -1e9
   pregnancy = s.pregnancy ? { ...s.pregnancy, bearer: people.get(s.pregnancy.bearer), other: people.get(s.pregnancy.other) } : null
   Object.keys(stats).forEach((k) => delete stats[k]); Object.assign(stats, s.stats)
   Object.assign(evStats, s.evStats)
